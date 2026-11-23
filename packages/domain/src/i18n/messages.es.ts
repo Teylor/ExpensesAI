@@ -202,7 +202,12 @@ export const messagesEs = {
   "history.status.synced": "Sincronizado",
   "history.status.failed": "Fallido",
   "history.status.undone": "Deshecha",
+  "history.status.redone": "Rehecha",
   "history.undoAria": "Deshacer acción",
+  "history.redoAria": "Rehacer acción",
+  "history.redoErrorMissingTarget":
+    "No se puede rehacer esta acción porque la cuenta o elemento asociado ya no existe.",
+  "history.redoErrorGeneric": "No se pudo rehacer la acción.",
   "history.offlineUndoGuard":
     "Conexión necesaria para deshacer acciones ya sincronizadas.",
   "history.empty.all": "Aún no hay acciones registradas.",

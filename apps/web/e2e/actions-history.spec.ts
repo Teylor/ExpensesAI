@@ -261,6 +261,43 @@ test.describe("ActionToast & Actions History Drawer", () => {
     await expect(page.getByTestId("actions-history-drawer")).toBeHidden();
   });
 
+  test("Mobile: one-click redo from drawer restores undone account & prevents double-redo", async ({
+    page,
+  }) => {
+    await page.setViewportSize(MOBILE);
+    await enterOfflineAccountsTab(page);
+    await createAccount(page, "Banco Redo", "3000");
+
+    await page.getByTestId("history-trigger-button").click();
+    await expect(page.getByTestId("actions-history-drawer")).toBeVisible();
+
+    // Undo the account creation
+    await page.getByTestId(/^history-undo-/).click();
+    await expect(
+      page.locator("#main-content").getByText("Banco Redo"),
+    ).toHaveCount(0);
+    await expect(page.getByTestId(/^history-redo-/)).toHaveCount(1);
+
+    // Click Redo -> account is restored, new active row appears, original row shows Rehecha & loses redo button
+    await page.getByTestId(/^history-redo-/).click();
+    await expect(
+      page.locator("#main-content").getByText("Banco Redo").first(),
+    ).toBeVisible();
+    await expect(
+      page.locator("#main-content").getByText("3.000,00 €").first(),
+    ).toBeVisible();
+    await expect(page.getByTestId(/^history-redo-/)).toHaveCount(0);
+    await expect(page.getByText("Rehecha", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("actions-history-tab-active")).toContainText(
+      "1",
+    );
+    await expect(page.getByTestId("actions-history-tab-undone")).toContainText(
+      "1",
+    );
+    // The 10s action toast offers immediate Undo on the re-applied command
+    await expect(page.getByTestId("action-toast-undo")).toBeVisible();
+  });
+
   test("Desktop: agent drawer & history drawer are mutually exclusive", async ({
     page,
   }) => {

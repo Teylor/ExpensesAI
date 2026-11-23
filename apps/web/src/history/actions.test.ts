@@ -2,7 +2,11 @@ import { DEFAULT_USER_PREFERENCES } from "@agenticf/domain";
 import { describe, expect, it } from "vitest";
 import type { CommandHistoryItemDto } from "../api/client.js";
 import type { OutboxEntry } from "../offline/db.js";
-import { projectHistory } from "./actions.js";
+import {
+  buildRedoEnvelope,
+  projectHistory,
+  validateRedoPreconditions,
+} from "./actions.js";
 
 const localPending: OutboxEntry = {
   commandId: "cmd-local-pending",
@@ -243,5 +247,127 @@ describe("projectHistory (unified local outbox + server history projection)", ()
     });
     expect(result.items).toEqual([]);
     expect(result.counts).toEqual({ all: 0, active: 0, undone: 0 });
+  });
+
+  it("exposes canRedo on undone entries and suppresses it once already redone", () => {
+    const serverUndoneOnly = serverItems.slice(2);
+    const beforeRedo = projectHistory({
+      localEntries: [localPending, localUndone],
+      serverItems: serverUndoneOnly,
+      preferences: DEFAULT_USER_PREFERENCES,
+      filter: "all",
+    });
+    const byIdBefore = new Map(beforeRedo.items.map((i) => [i.commandId, i]));
+
+    expect(byIdBefore.get("cmd-local-pending")?.canRedo).toBe(false);
+    expect(byIdBefore.get("cmd-local-undone")?.canRedo).toBe(true);
+    expect(byIdBefore.get("cmd-local-undone")?.isRedone).toBe(false);
+    expect(byIdBefore.get("cmd-server-undone")?.canRedo).toBe(true);
+
+    const afterRedo = projectHistory({
+      localEntries: [localPending, localUndone],
+      serverItems: serverUndoneOnly,
+      preferences: DEFAULT_USER_PREFERENCES,
+      filter: "all",
+      redoneCommandIds: new Set(["cmd-local-undone"]),
+    });
+    const byIdAfter = new Map(afterRedo.items.map((i) => [i.commandId, i]));
+
+    expect(byIdAfter.get("cmd-local-undone")?.canRedo).toBe(false);
+    expect(byIdAfter.get("cmd-local-undone")?.isRedone).toBe(true);
+    expect(byIdAfter.get("cmd-server-undone")?.canRedo).toBe(true);
+  });
+});
+
+describe("buildRedoEnvelope & validateRedoPreconditions (safe low-complexity Redo)", () => {
+  const NEW_CMD_ID = "90000000-0000-4000-8000-000000000001";
+  const FRESH_ENTITY_ID = "90000000-0000-4000-8000-000000000099";
+  const NOW = "2026-11-23T12:00:00.000Z";
+
+  it("generates a fresh transactionId on transaction.record and transaction.transfer to avoid soft-delete PK collisions", () => {
+    const redoTx = buildRedoEnvelope(localSynced.envelope, {
+      commandId: NEW_CMD_ID,
+      issuedAtUtc: NOW,
+      generateEntityId: () => FRESH_ENTITY_ID,
+    });
+    expect(redoTx).not.toBeNull();
+    expect(redoTx?.commandId).toBe(NEW_CMD_ID);
+    expect(redoTx?.actor).toBe("manual");
+    expect(redoTx?.type).toBe("transaction.record");
+    if (redoTx?.type === "transaction.record") {
+      expect(redoTx.payload.transactionId).toBe(FRESH_ENTITY_ID);
+      expect(redoTx.payload.amount).toBe("2000.25");
+      expect(redoTx.payload.accountId).toBe(
+        "10000000-0000-4000-8000-000000000001",
+      );
+    }
+  });
+
+  it("preserves original accountId on account.create when deleted, or generates a fresh ID if already active", () => {
+    const originalId = "10000000-0000-4000-8000-000000000002";
+
+    const redoDeleted = buildRedoEnvelope(localPending.envelope, {
+      commandId: NEW_CMD_ID,
+      issuedAtUtc: NOW,
+      generateEntityId: () => FRESH_ENTITY_ID,
+      existingAccountIds: new Set(),
+    });
+    expect(redoDeleted?.type).toBe("account.create");
+    if (redoDeleted?.type === "account.create") {
+      expect(redoDeleted.payload.accountId).toBe(originalId);
+    }
+
+    const redoCollision = buildRedoEnvelope(localPending.envelope, {
+      commandId: NEW_CMD_ID,
+      issuedAtUtc: NOW,
+      generateEntityId: () => FRESH_ENTITY_ID,
+      existingAccountIds: new Set([originalId]),
+    });
+    expect(redoCollision?.type).toBe("account.create");
+    if (redoCollision?.type === "account.create") {
+      expect(redoCollision.payload.accountId).toBe(FRESH_ENTITY_ID);
+    }
+  });
+
+  it("returns null for command.undo envelopes", () => {
+    const res = buildRedoEnvelope(
+      {
+        commandId: "80000000-0000-4000-8000-000000000001",
+        actor: "manual",
+        issuedAtUtc: NOW,
+        type: "command.undo",
+        payload: { targetCommandId: "80000000-0000-4000-8000-000000000002" },
+      },
+      {
+        commandId: NEW_CMD_ID,
+        issuedAtUtc: NOW,
+        generateEntityId: () => FRESH_ENTITY_ID,
+      },
+    );
+    expect(res).toBeNull();
+  });
+
+  it("blocks redoing commands whose referenced account or target entity no longer exists", () => {
+    const emptyState = {
+      accountIds: new Set<string>(),
+      transactionIds: new Set<string>(),
+      categoryIds: new Set<string>(),
+      recurringRuleIds: new Set<string>(),
+      investmentIds: new Set<string>(),
+      netWorthItemIds: new Set<string>(),
+    };
+
+    expect(validateRedoPreconditions(localSynced.envelope, emptyState)).toBe(
+      false,
+    );
+    expect(validateRedoPreconditions(localPending.envelope, emptyState)).toBe(
+      true,
+    );
+    expect(
+      validateRedoPreconditions(localSynced.envelope, {
+        ...emptyState,
+        accountIds: new Set(["10000000-0000-4000-8000-000000000001"]),
+      }),
+    ).toBe(true);
   });
 });

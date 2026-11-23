@@ -40,7 +40,13 @@ import { ActivityTab } from "./components/tabs/ActivityTab.js";
 import { ManageTab } from "./components/tabs/ManageTab.js";
 import { OverviewTab } from "./components/tabs/OverviewTab.js";
 import { WealthTab } from "./components/tabs/WealthTab.js";
-import { type HistoryFilter, projectHistory } from "./history/actions.js";
+import {
+  buildRedoEnvelope,
+  type HistoryActionItem,
+  type HistoryFilter,
+  projectHistory,
+  validateRedoPreconditions,
+} from "./history/actions.js";
 import { type AppTab, buildTabUrl, parseAppTab } from "./navigation/tabs.js";
 import {
   createOfflineDb,
@@ -113,6 +119,12 @@ export function App() {
   >(null);
   const [busyCommandId, setBusyCommandId] = useState<string | null>(null);
   const [localEntries, setLocalEntries] = useState<readonly OutboxEntry[]>([]);
+  const [redoneCommandIds, setRedoneCommandIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [historyActionError, setHistoryActionError] = useState<string | null>(
+    null,
+  );
 
   // Auth form
   const [authMode, setAuthMode] = useState<"login" | "register">("login");
@@ -154,19 +166,31 @@ export function App() {
   }, []);
 
   const reloadLocalState = useCallback(async () => {
-    const [accs, cats, txs, recs, invs, nws, fx, prefs, pending, outbox] =
-      await Promise.all([
-        offlineDb.accounts.toArray(),
-        offlineDb.categories.toArray(),
-        offlineDb.transactions.toArray(),
-        offlineDb.recurringRules.toArray(),
-        offlineDb.investments.toArray(),
-        offlineDb.netWorthItems.toArray(),
-        offlineDb.getLatestFxSnapshot(),
-        offlineDb.getPreferences(),
-        outboxEngine.getPendingCount(),
-        outboxEngine.listEntries(),
-      ]);
+    const [
+      accs,
+      cats,
+      txs,
+      recs,
+      invs,
+      nws,
+      fx,
+      prefs,
+      pending,
+      outbox,
+      redoneIds,
+    ] = await Promise.all([
+      offlineDb.accounts.toArray(),
+      offlineDb.categories.toArray(),
+      offlineDb.transactions.toArray(),
+      offlineDb.recurringRules.toArray(),
+      offlineDb.investments.toArray(),
+      offlineDb.netWorthItems.toArray(),
+      offlineDb.getLatestFxSnapshot(),
+      offlineDb.getPreferences(),
+      outboxEngine.getPendingCount(),
+      outboxEngine.listEntries(),
+      offlineDb.getRedoneCommandIds(),
+    ]);
 
     setAccounts(accs.filter((a) => !a.isArchived));
     setCategories(cats.filter((c) => c.deletedAt === null));
@@ -186,6 +210,7 @@ export function App() {
     setPreferences(prefs);
     setPendingCount(pending);
     setLocalEntries(outbox);
+    setRedoneCommandIds(new Set(redoneIds));
   }, []);
 
   const handleSyncNow = useCallback(async () => {
@@ -317,6 +342,7 @@ export function App() {
   const handleUndoCommand = async (commandId: string) => {
     if (busyCommandId) return;
     setBusyCommandId(commandId);
+    setHistoryActionError(null);
     try {
       await outboxEngine.undoCommand(commandId);
       if (isOnline && user) {
@@ -336,8 +362,52 @@ export function App() {
     }
   };
 
+  const handleRedoCommand = async (item: HistoryActionItem) => {
+    if (busyCommandId || !item.canRedo || !item.envelope) return;
+    setBusyCommandId(item.commandId);
+    setHistoryActionError(null);
+    try {
+      const accountIds = new Set(accounts.map((a) => a.id));
+      const redoEnvelope = buildRedoEnvelope(item.envelope, {
+        commandId: generateUuid(),
+        issuedAtUtc: new Date().toISOString(),
+        generateEntityId: generateUuid,
+        existingAccountIds: accountIds,
+      });
+      if (!redoEnvelope) {
+        setHistoryActionError(t(locale, "history.redoErrorGeneric"));
+        return;
+      }
+
+      const valid = validateRedoPreconditions(redoEnvelope, {
+        accountIds,
+        transactionIds: new Set(transactions.map((tx) => tx.id)),
+        categoryIds: new Set(categories.map((c) => c.id)),
+        recurringRuleIds: new Set(recurringRules.map((r) => r.id)),
+        investmentIds: new Set(investments.map((i) => i.id)),
+        netWorthItemIds: new Set(netWorthItems.map((n) => n.id)),
+      });
+      if (!valid) {
+        setHistoryActionError(t(locale, "history.redoErrorMissingTarget"));
+        return;
+      }
+
+      const nextRedoneIds = await offlineDb.markCommandRedone(item.commandId);
+      setRedoneCommandIds(new Set(nextRedoneIds));
+      await dispatchCommand(redoEnvelope);
+      if (isOnline && user) {
+        await refreshServerHistory();
+      }
+    } catch {
+      setHistoryActionError(t(locale, "history.redoErrorGeneric"));
+    } finally {
+      setBusyCommandId(null);
+    }
+  };
+
   const handleOpenHistory = () => {
     setAgentOpen(false);
+    setHistoryActionError(null);
     setHistoryOpen(true);
     void refreshServerHistory();
   };
@@ -371,6 +441,8 @@ export function App() {
     setServerHistoryItems(null);
     setHistoryServerError(false);
     setBusyCommandId(null);
+    setHistoryActionError(null);
+    setRedoneCommandIds(new Set());
     setHistoryFilter("all");
     setSyncError(null);
     await reloadLocalState();
@@ -423,8 +495,15 @@ export function App() {
         serverItems: serverHistoryItems ?? [],
         preferences,
         filter: historyFilter,
+        redoneCommandIds,
       }),
-    [localEntries, serverHistoryItems, preferences, historyFilter],
+    [
+      localEntries,
+      serverHistoryItems,
+      preferences,
+      historyFilter,
+      redoneCommandIds,
+    ],
   );
 
   const balancesSummary = computeBalancesSummary(
@@ -717,7 +796,9 @@ export function App() {
         items={historyProjection.items}
         counts={historyProjection.counts}
         busyCommandId={busyCommandId}
+        actionError={historyActionError}
         onUndoCommand={(commandId) => void handleUndoCommand(commandId)}
+        onRedoCommand={(item) => void handleRedoCommand(item)}
       />
 
       <ActionToast
