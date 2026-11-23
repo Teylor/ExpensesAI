@@ -20,7 +20,7 @@ async function createAccount(page: Page, name: string, initial: string) {
 }
 
 test.describe("ActionToast & Actions History Drawer", () => {
-  test("Mobile: ActionToast auto-dismisses in 3s and pauses on hover", async ({
+  test("Mobile: ActionToast auto-dismisses in 10s and pauses on hover", async ({
     page,
   }) => {
     await page.setViewportSize(MOBILE);
@@ -31,16 +31,25 @@ test.describe("ActionToast & Actions History Drawer", () => {
     await expect(page.getByTestId("global-undo-banner")).toHaveCount(0);
 
     const toast = page.getByTestId("action-toast");
+    const progressBar = page.getByTestId("action-toast-progress");
     await expect(toast).toBeVisible();
 
-    // Hover pauses the countdown: 3.5s of hover never dismisses the toast
+    // Hover pauses the countdown: scaleX progress stays frozen while hovered
     await toast.hover();
+    await page.waitForTimeout(300);
+    const scaleBefore = await progressBar.evaluate((el) => el.style.transform);
+    await page.waitForTimeout(1000);
+    const scaleWhileHovered = await progressBar.evaluate(
+      (el) => el.style.transform,
+    );
+    expect(scaleWhileHovered).toBe(scaleBefore);
+    await expect(toast).toBeVisible();
+
+    // Unhover resumes the 10s countdown: still visible well past 3s, then auto-dismisses
+    await page.mouse.move(10, 10);
     await page.waitForTimeout(3500);
     await expect(toast).toBeVisible();
-
-    // Unhover resumes the countdown and the toast dismisses within 3s
-    await page.mouse.move(10, 10);
-    await expect(toast).toBeHidden({ timeout: 6000 });
+    await expect(toast).toBeHidden({ timeout: 9000 });
   });
 
   test("Mobile: single-row header, 44px history trigger & 5-button bottom nav", async ({
