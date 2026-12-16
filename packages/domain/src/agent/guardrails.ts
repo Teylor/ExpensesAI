@@ -69,11 +69,71 @@ export function parseNaturalFinanceIntent(
   rawPrompt: string,
   context: NaturalIntentContext,
 ): CommandEnvelope | null {
+  const prompt = rawPrompt.trim();
+  const commandId = context.commandId ?? "00000000-0000-4000-8000-000000000001";
+  const issuedAtUtc = context.nowIso ?? new Date().toISOString();
+
+  const currency = /\b(usd|d[oó]lares?)\b|\$/i.test(prompt)
+    ? "USD"
+    : /\b(gbp|libras?)\b|£/i.test(prompt)
+      ? "GBP"
+      : /\b(eur|euros?)\b|€/i.test(prompt)
+        ? "EUR"
+        : context.defaultCurrency;
+
+  // Account creation intent (works even without an existing defaultAccountId)
+  if (
+    /\b(crea|crear|crearme|create|new|nueva|nuevo)\b[\s\S]*\b(cuenta|account)\b/i.test(
+      prompt,
+    )
+  ) {
+    const accountType = /\b(ahorro|ahorros|savings?)\b/i.test(prompt)
+      ? "savings"
+      : /\b(cr[eé]dito|credit)\b/i.test(prompt)
+        ? "credit"
+        : /\b(efectivo|cash)\b/i.test(prompt)
+          ? "cash"
+          : "bank";
+
+    const balanceMatch = prompt.match(
+      /(\d+(?:[.,]\d{1,8})?)\s*(?:€|\$|£|eur|euros?|usd|d[oó]lares?|gbp)?/i,
+    );
+    const initialBalance = balanceMatch?.[1]
+      ? balanceMatch[1].replace(",", ".")
+      : "0";
+
+    const nameMatch =
+      prompt.match(
+        /\b(?:llamada|llamado|named|names|name)\s+([a-zA-Z0-9À-ÿ][a-zA-Z0-9À-ÿ\s._-]{0,60}?)(?=\s+(?:con|with|en|de|moneda|currency|saldo|balance)\b|\s+\d|[?.,!]|$)/i,
+      ) ??
+      prompt.match(
+        /\b(?:de\s+banco|de\s+ahorro|de\s+ahorros|de\s+cr[eé]dito|de\s+efectivo|banco|bank)\s+([a-zA-Z0-9À-ÿ][a-zA-Z0-9À-ÿ\s._-]{0,60}?)(?=\s+(?:con|with|en|de|moneda|currency|saldo|balance)\b|\s+\d|[?.,!]|$)/i,
+      ) ??
+      prompt.match(
+        /\b(?:cuenta|account)\s+([a-zA-Z0-9À-ÿ][a-zA-Z0-9À-ÿ\s._-]{0,60}?)(?=\s+(?:con|with|en|de|moneda|currency|saldo|balance)\b|\s+\d|[?.,!]|$)/i,
+      );
+    const name = nameMatch?.[1]?.trim();
+
+    if (name && name.length > 0) {
+      return {
+        commandId,
+        actor: "agent",
+        issuedAtUtc,
+        type: "account.create",
+        payload: {
+          name: name.slice(0, 100),
+          accountType,
+          currency,
+          initialBalance,
+        },
+      };
+    }
+  }
+
   if (!context.defaultAccountId) {
     return null;
   }
 
-  const prompt = rawPrompt.trim();
   const amountMatch = prompt.match(
     /(\d+(?:[.,]\d{1,8})?)\s*(?:€|\$|eur|euros?|usd|d[oó]lares?)?/i,
   );
@@ -85,12 +145,6 @@ export function parseNaturalFinanceIntent(
   if (Number(normalizedAmount) <= 0) {
     return null;
   }
-
-  const currency = /\b(usd|d[oó]lares?)\b|\$/i.test(prompt)
-    ? "USD"
-    : /\b(eur|euros?)\b|€/i.test(prompt)
-      ? "EUR"
-      : context.defaultCurrency;
 
   const isIncome =
     /\b(ingreso|income|cobrado|cobro|nómina|salary|recibido)\b/i.test(prompt);
@@ -104,8 +158,6 @@ export function parseNaturalFinanceIntent(
   }
 
   const kind: "income" | "expense" = isIncome ? "income" : "expense";
-  const commandId = context.commandId ?? "00000000-0000-4000-8000-000000000001";
-  const issuedAtUtc = context.nowIso ?? new Date().toISOString();
 
   return {
     commandId,

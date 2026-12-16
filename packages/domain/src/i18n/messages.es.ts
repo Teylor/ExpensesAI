@@ -70,6 +70,13 @@ export const messagesEs = {
   "agent.ui.activeConnections": "Conexiones activas",
   "agent.ui.deleteConnectionAria": "Eliminar conexión {{label}}",
   "agent.ui.thinking": "Pensando...",
+  "agent.ui.webllmTitle": "0. IA en navegador (Por defecto · WebGPU)",
+  "agent.ui.webllmReady": "IA local activa (Qwen2.5 1.5B)",
+  "agent.ui.webllmEnable": "Activar IA local (~1 GB)",
+  "agent.ui.webllmLoading": "Cargando IA local ({{percent}}%)...",
+  "agent.ui.webllmRemoteActive": "Usando IA remota ({{label}})",
+  "agent.ui.webllmUnsupported": "Sin WebGPU · Usando parser local",
+  "agent.ui.webllmError": "No se pudo cargar la IA local. Usando parser local.",
 
   "nav.overview": "Resumen",
   "nav.activity": "Movimientos",
