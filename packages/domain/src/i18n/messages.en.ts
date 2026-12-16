@@ -206,7 +206,12 @@ export const messagesEn: MessageCatalog = {
   "history.status.synced": "Synced",
   "history.status.failed": "Failed",
   "history.status.undone": "Undone",
+  "history.status.redone": "Redone",
   "history.undoAria": "Undo action",
+  "history.redoAria": "Redo action",
+  "history.redoErrorMissingTarget":
+    "Cannot redo this action because the referenced account or item no longer exists.",
+  "history.redoErrorGeneric": "Could not redo this action.",
   "history.offlineUndoGuard":
     "Connection required to undo already-synced actions.",
   "history.empty.all": "No actions recorded yet.",
