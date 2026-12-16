@@ -48,4 +48,35 @@ describe("Financial Domain Guardrail & Deterministic Natural Intent Parser", () 
       expect(parsedIncome.payload.amount).toBe("2000");
     }
   });
+  it("parses account.create in Spanish with bank type, currency, and initial balance", () => {
+    const cmd = parseNaturalFinanceIntent(
+      "puedes crearme una cuenta de banco Trade Republic con moneda EUR con 1000€?",
+      { defaultCurrency: "EUR" },
+    );
+    expect(cmd).toMatchObject({
+      type: "account.create",
+      payload: {
+        name: "Trade Republic",
+        accountType: "bank",
+        currency: "EUR",
+        initialBalance: "1000",
+      },
+    });
+  });
+
+  it("parses account.create in English", () => {
+    const cmd = parseNaturalFinanceIntent(
+      "can u create a new account names trade republic with 1000€",
+      { defaultCurrency: "EUR" },
+    );
+    expect(cmd).toMatchObject({
+      type: "account.create",
+      payload: {
+        name: "trade republic",
+        accountType: "bank",
+        currency: "EUR",
+        initialBalance: "1000",
+      },
+    });
+  });
 });

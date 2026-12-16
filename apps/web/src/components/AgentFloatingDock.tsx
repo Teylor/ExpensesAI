@@ -29,6 +29,12 @@ import {
   useState,
 } from "react";
 import {
+  browserWebLlm,
+  isWebGpuSupported,
+  selectAiExecutionRoute,
+  type WebLlmStatus,
+} from "../ai/webllm.js";
+import {
   type AiConnectionDto,
   createByokConnection,
   deleteAiConnection,
@@ -98,7 +104,7 @@ export function AgentFloatingDock({
 
   const locale = preferences.locale;
 
-  // AI Connections state (Settings tab)
+  // AI Connections state (Settings tab & routing)
   const [connections, setConnections] = useState<AiConnectionDto[]>([]);
   const [byokLabel, setByokLabel] = useState(() =>
     t(locale, "agent.ui.byokDefaultLabel"),
@@ -106,6 +112,14 @@ export function AgentFloatingDock({
   const [byokModel, setByokModel] = useState("gpt-4o-mini");
   const [byokKey, setByokKey] = useState("");
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
+
+  // Browser WebLLM state (default engine when no remote connection is active)
+  const webGpuSupported = useMemo(() => isWebGpuSupported(), []);
+  const [webLlmStatus, setWebLlmStatus] = useState<WebLlmStatus>(() =>
+    browserWebLlm.getStatus(),
+  );
+  const [webLlmProgress, setWebLlmProgress] = useState(0);
+  const [webLlmError, setWebLlmError] = useState<string | null>(null);
 
   const voiceProvider = useMemo(() => createBrowserVoiceProvider(), []);
   const voiceSupported = voiceProvider.isSupported();
@@ -137,10 +151,37 @@ export function AgentFloatingDock({
   }, [open, tab, closeDrawer]);
 
   useEffect(() => {
-    if (open && tab === "settings" && isAuthenticated && isOnline) {
+    if (open && isAuthenticated && isOnline) {
       void fetchAiConnections().then(setConnections);
     }
-  }, [open, tab, isAuthenticated, isOnline]);
+  }, [open, isAuthenticated, isOnline]);
+
+  const activeRemoteConnection = useMemo(
+    () => connections.find((c) => c.isActive) ?? null,
+    [connections],
+  );
+
+  const ensureWebLlmReady = useCallback(async () => {
+    if (browserWebLlm.getStatus() === "ready") {
+      setWebLlmStatus("ready");
+      return;
+    }
+    setWebLlmError(null);
+    setWebLlmStatus("loading");
+    setWebLlmProgress(0);
+    try {
+      await browserWebLlm.init(({ progress }) => {
+        setWebLlmProgress(Math.round(progress * 100));
+      });
+      setWebLlmStatus("ready");
+    } catch (err) {
+      setWebLlmStatus("error");
+      setWebLlmError(
+        err instanceof Error ? err.message : t(locale, "agent.ui.webllmError"),
+      );
+      throw err;
+    }
+  }, [locale]);
 
   const simulateLocally = (command: CommandEnvelope) => {
     const accountMap: Record<
@@ -190,10 +231,21 @@ export function AgentFloatingDock({
         return;
       }
 
-      // 2. If online & authenticated, query backend AgentOrchestrator (ChatGPT Plan Sharing -> BYOK -> Manual)
-      if (isOnline && isAuthenticated) {
+      const route = selectAiExecutionRoute({
+        isOnline,
+        isAuthenticated,
+        hasActiveRemoteConnection: Boolean(activeRemoteConnection),
+        webGpuSupported,
+      });
+
+      // 2. Priority 1: Remote backend AgentOrchestrator (ChatGPT Plan Sharing / BYOK) when configured
+      if (route === "remote") {
         const remote = await sendAgentChatRemote(text);
-        if (remote && remote.status !== "quota_exhausted") {
+        if (
+          remote &&
+          remote.status !== "quota_exhausted" &&
+          remote.usedConnectionKind !== null
+        ) {
           setMessages((prev) => [
             ...prev,
             {
@@ -213,7 +265,81 @@ export function AgentFloatingDock({
         }
       }
 
-      // 3. Offline / Local fallback using shared @agenticf/domain natural parser & impact simulator
+      // 3. Default (no remote connection / offline / quota exhausted): Browser WebLLM (WebGPU)
+      if (webGpuSupported) {
+        try {
+          await ensureWebLlmReady();
+          const defaultAcc = accounts[0];
+          const webLlmResult = await browserWebLlm.chat(
+            text,
+            {
+              locale,
+              baseCurrency: preferences.baseCurrency,
+              formattedTotalBalance,
+              accounts: accounts.map((a) => ({
+                id: a.id,
+                name: a.name,
+                currency: a.currency,
+                balance: a.balance,
+              })),
+            },
+            {
+              commandId: generateUuid(),
+              nowIso: new Date().toISOString(),
+              ...(defaultAcc ? { defaultAccountId: defaultAcc.id } : {}),
+              defaultCurrency: defaultAcc?.currency ?? preferences.baseCurrency,
+            },
+          );
+
+          const proposedCommand = webLlmResult?.proposedCommand;
+          if (proposedCommand) {
+            const impact = simulateLocally(proposedCommand);
+            if (preferences.agentConfirmEnabled) {
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: generateUuid(),
+                  role: "agent",
+                  text: impact.summary,
+                  status: "confirmation_required",
+                  proposedCommand,
+                  impactSummary: impact.summary,
+                },
+              ]);
+            } else {
+              await onDispatchCommand(proposedCommand);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: generateUuid(),
+                  role: "agent",
+                  text: impact.summary,
+                  status: "executed",
+                },
+              ]);
+            }
+            return;
+          }
+
+          if (webLlmResult?.replyText) {
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: generateUuid(),
+                role: "agent",
+                text: webLlmResult.replyText,
+                status: "answered",
+              },
+            ]);
+            return;
+          }
+        } catch (err) {
+          console.warn("[WebLLM] Falling back to local parser:", err);
+          // Fall through cleanly to deterministic local parser fallback
+        }
+      }
+
+      // 4. Final fallback: deterministic @agenticf/domain natural parser & impact simulator
       const defaultAcc = accounts[0];
       const parsed = parseNaturalFinanceIntent(text, {
         ...(defaultAcc ? { defaultAccountId: defaultAcc.id } : {}),
@@ -417,6 +543,50 @@ export function AgentFloatingDock({
 
           {tab === "chat" ? (
             <>
+              {/* Active AI Engine Status Bar */}
+              <div
+                data-testid="agent-engine-status"
+                className="flex items-center justify-between gap-2 border-b border-(--border-subtle) bg-(--bg-surface) px-4 py-2 text-[11px] text-(--text-secondary)"
+              >
+                {activeRemoteConnection && isOnline && isAuthenticated ? (
+                  <span className="truncate font-medium text-emerald-300">
+                    {t(locale, "agent.ui.webllmRemoteActive", {
+                      label: activeRemoteConnection.label,
+                    })}
+                  </span>
+                ) : !webGpuSupported ? (
+                  <span className="truncate">
+                    {t(locale, "agent.ui.webllmUnsupported")}
+                  </span>
+                ) : webLlmStatus === "ready" ? (
+                  <span className="truncate font-medium text-emerald-300">
+                    {t(locale, "agent.ui.webllmReady")}
+                  </span>
+                ) : webLlmStatus === "loading" ? (
+                  <span className="truncate text-amber-300">
+                    {t(locale, "agent.ui.webllmLoading", {
+                      percent: String(webLlmProgress),
+                    })}
+                  </span>
+                ) : (
+                  <>
+                    <span className="truncate">
+                      {webLlmError
+                        ? t(locale, "agent.ui.webllmError")
+                        : t(locale, "agent.ui.webllmTitle")}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="agent-enable-webllm"
+                      onClick={() => void ensureWebLlmReady().catch(() => {})}
+                      className="shrink-0 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                    >
+                      {t(locale, "agent.ui.webllmEnable")}
+                    </button>
+                  </>
+                )}
+              </div>
+
               {/* Messages */}
               <div className="flex-1 space-y-3 overflow-y-auto p-4 text-xs sm:text-sm">
                 {messages.length === 0 && (

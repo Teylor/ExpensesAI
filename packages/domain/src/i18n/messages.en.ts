@@ -70,6 +70,14 @@ export const messagesEn: MessageCatalog = {
   "agent.ui.activeConnections": "Active connections",
   "agent.ui.deleteConnectionAria": "Delete connection {{label}}",
   "agent.ui.thinking": "Thinking...",
+  "agent.ui.webllmTitle": "0. Browser AI (Default · WebGPU)",
+  "agent.ui.webllmReady": "Local AI active (Qwen2.5 1.5B)",
+  "agent.ui.webllmEnable": "Enable Local AI (~1 GB)",
+  "agent.ui.webllmLoading": "Loading local AI ({{percent}}%)...",
+  "agent.ui.webllmRemoteActive": "Using remote AI ({{label}})",
+  "agent.ui.webllmUnsupported": "WebGPU unavailable · Using local parser",
+  "agent.ui.webllmError":
+    "Could not load local AI. Falling back to local parser.",
 
   "nav.overview": "Overview",
   "nav.activity": "Activity",

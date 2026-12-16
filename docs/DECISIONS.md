@@ -6,9 +6,9 @@
 - **Producto:** Aplicación de finanzas personales **Web + Mobile (PWA)** diseñada como *agentic-first*.
 - **Paridad Total UI ↔ Agente:** Todas las acciones de negocio pueden ejecutarse manualmente desde la interfaz o delegarse al agente interno mediante un botón siempre visible (**Chat de texto + Push-to-Talk por voz**).
 - **Motor IA por Niveles:**
-  1. **Base:** **Sign in with ChatGPT con *Plan Sharing*** (OAuth 2.0 + PKCE).
-  2. **Fallback 1:** **API Key propia (BYOK)** de OpenAI o cualquier modelo compatible (cifrada con AES-256-GCM).
-  3. **Fallback 2:** **Modo 100% manual** siempre funcional cuando no hay cuota, no hay IA configurada o no hay conexión.
+  1. **Prioridad 1 (si hay conexión activa):** **Sign in with ChatGPT con *Plan Sharing*** (OAuth 2.0 + PKCE) o **API Key propia (BYOK)** de OpenAI / Anthropic / cualquier modelo compatible (cifrada con AES-256-GCM en backend).
+  2. **Por defecto (sin conexión externa configurada):** **WebLLM en el navegador (WebGPU + Web Worker)** con el modelo `Qwen2.5-1.5B-Instruct-q4f16_1-MLC` (descarga bajo demanda y caché local, funcionando incluso offline).
+  3. **Fallback final:** **Parser local (`parseNaturalFinanceIntent`) + Modo 100% manual** siempre funcional cuando no hay WebGPU, no hay cuota o no hay IA activada.
 - **Restricción de Dominio (Guardrails):** El agente **no puede utilizarse como chatbot genérico**, aunque use la suscripción de ChatGPT. Solo responde consultas financieras del usuario y propone o ejecuta acciones de la aplicación.
 - **Confirmación y Deshacer (*Undo*):**
   - Antes de aplicar cambios, el agente presenta una alerta/tarjeta de confirmación en texto con el **impacto exacto** (p. ej. *"Nuevo ingreso: tu saldo pasará de 3.000,00 € a 5.000,00 € por pago de Y por trabajo X"*).
