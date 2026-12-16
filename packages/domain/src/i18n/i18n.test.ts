@@ -111,5 +111,16 @@ describe("i18n engine (ES / EN typed catalogs and interpolation)", () => {
         filename: "agenticf-accounts.csv",
       }),
     ).toBe("Downloaded agenticf-accounts.csv.");
+
+    expect(t("es", "history.redoAria")).toBe("Rehacer acción");
+    expect(t("en", "history.redoAria")).toBe("Redo action");
+    expect(t("es", "history.status.redone")).toBe("Rehecha");
+    expect(t("en", "history.status.redone")).toBe("Redone");
+    expect(t("es", "history.redoErrorMissingTarget").length).toBeGreaterThan(
+      10,
+    );
+    expect(t("en", "history.redoErrorMissingTarget").length).toBeGreaterThan(
+      10,
+    );
   });
 });

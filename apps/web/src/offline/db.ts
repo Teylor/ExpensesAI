@@ -182,6 +182,23 @@ export class AgenticfOfflineDb extends Dexie {
     return typeof row?.value === "string" ? row.value : null;
   }
 
+  async getRedoneCommandIds(): Promise<string[]> {
+    const row = await this.kv.get("redone_command_ids");
+    return Array.isArray(row?.value)
+      ? row.value.filter((v): v is string => typeof v === "string")
+      : [];
+  }
+
+  async markCommandRedone(commandId: string): Promise<string[]> {
+    const current = await this.getRedoneCommandIds();
+    if (current.includes(commandId)) {
+      return current;
+    }
+    const next = [...current, commandId];
+    await this.kv.put({ key: "redone_command_ids", value: next });
+    return next;
+  }
+
   async clearLocalUserData(): Promise<void> {
     await this.transaction(
       "rw",

@@ -17,7 +17,10 @@ export interface ActionToastProps {
   readonly onDismiss: () => void;
 }
 
-const AUTO_DISMISS_MS = 3000;
+const AUTO_DISMISS_MS_BY_VARIANT: Record<ActionToastVariant, number> = {
+  action: 10_000,
+  undone: 3_000,
+};
 const TICK_MS = 100;
 
 const VARIANT_STYLES: Record<
@@ -42,8 +45,11 @@ export function ActionToast({
   onUndo,
   onDismiss,
 }: ActionToastProps) {
-  const [remainingMs, setRemainingMs] = useState(AUTO_DISMISS_MS);
-  const remainingRef = useRef(AUTO_DISMISS_MS);
+  const initialDuration = toast
+    ? AUTO_DISMISS_MS_BY_VARIANT[toast.variant]
+    : AUTO_DISMISS_MS_BY_VARIANT.action;
+  const [remainingMs, setRemainingMs] = useState(initialDuration);
+  const remainingRef = useRef(initialDuration);
   const lastTickAtRef = useRef(0);
   const pausedRef = useRef(false);
   const activeToastIdRef = useRef<string | null>(null);
@@ -85,10 +91,11 @@ export function ActionToast({
       return;
     }
     if (toast.id !== activeToastIdRef.current) {
-      // New toast: latest wins, reset countdown to the full window.
+      // New toast: latest wins, reset countdown to the full window for its variant.
+      const durationMs = AUTO_DISMISS_MS_BY_VARIANT[toast.variant];
       activeToastIdRef.current = toast.id;
-      remainingRef.current = AUTO_DISMISS_MS;
-      setRemainingMs(AUTO_DISMISS_MS);
+      remainingRef.current = durationMs;
+      setRemainingMs(durationMs);
       pausedRef.current = false;
     }
     startTimer();
@@ -116,7 +123,8 @@ export function ActionToast({
   }
 
   const variant = VARIANT_STYLES[toast.variant];
-  const progress = remainingMs / AUTO_DISMISS_MS;
+  const durationMs = AUTO_DISMISS_MS_BY_VARIANT[toast.variant];
+  const progress = Math.min(1, Math.max(0, remainingMs / durationMs));
 
   return (
     <div
@@ -163,6 +171,7 @@ export function ActionToast({
           aria-hidden={true}
         >
           <div
+            data-testid="action-toast-progress"
             className={`h-full w-full origin-left transition-[transform] duration-100 ease-linear ${variant.strip}`}
             style={{ transform: `scaleX(${progress})` }}
           />

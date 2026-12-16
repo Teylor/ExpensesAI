@@ -20,7 +20,7 @@ async function createAccount(page: Page, name: string, initial: string) {
 }
 
 test.describe("ActionToast & Actions History Drawer", () => {
-  test("Mobile: ActionToast auto-dismisses in 3s and pauses on hover", async ({
+  test("Mobile: ActionToast auto-dismisses in 10s and pauses on hover", async ({
     page,
   }) => {
     await page.setViewportSize(MOBILE);
@@ -31,16 +31,25 @@ test.describe("ActionToast & Actions History Drawer", () => {
     await expect(page.getByTestId("global-undo-banner")).toHaveCount(0);
 
     const toast = page.getByTestId("action-toast");
+    const progressBar = page.getByTestId("action-toast-progress");
     await expect(toast).toBeVisible();
 
-    // Hover pauses the countdown: 3.5s of hover never dismisses the toast
+    // Hover pauses the countdown: scaleX progress stays frozen while hovered
     await toast.hover();
+    await page.waitForTimeout(300);
+    const scaleBefore = await progressBar.evaluate((el) => el.style.transform);
+    await page.waitForTimeout(1000);
+    const scaleWhileHovered = await progressBar.evaluate(
+      (el) => el.style.transform,
+    );
+    expect(scaleWhileHovered).toBe(scaleBefore);
+    await expect(toast).toBeVisible();
+
+    // Unhover resumes the 10s countdown: still visible well past 3s, then auto-dismisses
+    await page.mouse.move(10, 10);
     await page.waitForTimeout(3500);
     await expect(toast).toBeVisible();
-
-    // Unhover resumes the countdown and the toast dismisses within 3s
-    await page.mouse.move(10, 10);
-    await expect(toast).toBeHidden({ timeout: 6000 });
+    await expect(toast).toBeHidden({ timeout: 9000 });
   });
 
   test("Mobile: single-row header, 44px history trigger & 5-button bottom nav", async ({
@@ -250,6 +259,43 @@ test.describe("ActionToast & Actions History Drawer", () => {
 
     await page.getByTestId("actions-history-close").click();
     await expect(page.getByTestId("actions-history-drawer")).toBeHidden();
+  });
+
+  test("Mobile: one-click redo from drawer restores undone account & prevents double-redo", async ({
+    page,
+  }) => {
+    await page.setViewportSize(MOBILE);
+    await enterOfflineAccountsTab(page);
+    await createAccount(page, "Banco Redo", "3000");
+
+    await page.getByTestId("history-trigger-button").click();
+    await expect(page.getByTestId("actions-history-drawer")).toBeVisible();
+
+    // Undo the account creation
+    await page.getByTestId(/^history-undo-/).click();
+    await expect(
+      page.locator("#main-content").getByText("Banco Redo"),
+    ).toHaveCount(0);
+    await expect(page.getByTestId(/^history-redo-/)).toHaveCount(1);
+
+    // Click Redo -> account is restored, new active row appears, original row shows Rehecha & loses redo button
+    await page.getByTestId(/^history-redo-/).click();
+    await expect(
+      page.locator("#main-content").getByText("Banco Redo").first(),
+    ).toBeVisible();
+    await expect(
+      page.locator("#main-content").getByText("3.000,00 €").first(),
+    ).toBeVisible();
+    await expect(page.getByTestId(/^history-redo-/)).toHaveCount(0);
+    await expect(page.getByText("Rehecha", { exact: true })).toBeVisible();
+    await expect(page.getByTestId("actions-history-tab-active")).toContainText(
+      "1",
+    );
+    await expect(page.getByTestId("actions-history-tab-undone")).toContainText(
+      "1",
+    );
+    // The 10s action toast offers immediate Undo on the re-applied command
+    await expect(page.getByTestId("action-toast-undo")).toBeVisible();
   });
 
   test("Desktop: agent drawer & history drawer are mutually exclusive", async ({

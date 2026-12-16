@@ -1,11 +1,13 @@
 import { type SupportedLocale, t } from "@agenticf/domain";
 import {
   Activity,
+  AlertCircle,
   ArrowLeftRight,
   CloudOff,
   type LucideIcon,
   Repeat,
   RotateCcw,
+  RotateCw,
   Scale,
   Tags,
   TrendingUp,
@@ -32,9 +34,11 @@ export interface ActionsHistoryDrawerProps {
   readonly onRetry: () => void;
   readonly items: readonly HistoryActionItem[];
   readonly counts: HistoryProjection["counts"];
-  /** Command id currently being undone (1-click Undo guard). */
+  /** Command id currently being undone or redone (1-click guard). */
   readonly busyCommandId: string | null;
+  readonly actionError?: string | null;
   readonly onUndoCommand: (commandId: string) => void;
+  readonly onRedoCommand: (item: HistoryActionItem) => void;
 }
 
 const FILTERS: readonly HistoryFilter[] = ["all", "active", "undone"];
@@ -100,7 +104,9 @@ export function ActionsHistoryDrawer({
   items,
   counts,
   busyCommandId,
+  actionError = null,
   onUndoCommand,
+  onRedoCommand,
 }: ActionsHistoryDrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const wasOpenRef = useRef(false);
@@ -313,6 +319,20 @@ export function ActionsHistoryDrawer({
             </div>
           )}
 
+          {actionError && (
+            <div
+              role="alert"
+              data-testid="actions-history-action-error"
+              className="flex items-start gap-2 border-b border-rose-500/30 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200"
+            >
+              <AlertCircle
+                className="mt-0.5 h-3.5 w-3.5 shrink-0"
+                aria-hidden={true}
+              />
+              <span className="min-w-0 flex-1">{actionError}</span>
+            </div>
+          )}
+
           {loading ? (
             <ul
               aria-hidden={true}
@@ -373,6 +393,11 @@ export function ActionsHistoryDrawer({
                           <span className="rounded-full border border-(--border-subtle) px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-(--text-secondary)">
                             {t(locale, `history.status.${item.status}`)}
                           </span>
+                          {item.isRedone && (
+                            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-emerald-300">
+                              {t(locale, "history.status.redone")}
+                            </span>
+                          )}
                           {offlineGuard && (
                             <span
                               className="inline-flex items-center gap-1 text-[10px] text-(--text-secondary)"
@@ -405,6 +430,20 @@ export function ActionsHistoryDrawer({
                           className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-9 sm:min-w-9"
                         >
                           <RotateCcw className="h-4 w-4" aria-hidden={true} />
+                        </button>
+                      )}
+                      {item.canRedo && (
+                        <button
+                          type="button"
+                          data-testid={`history-redo-${item.commandId}`}
+                          aria-label={t(locale, "history.redoAria")}
+                          aria-describedby={`history-row-summary-${item.commandId}`}
+                          aria-busy={busy}
+                          disabled={busy}
+                          onClick={() => onRedoCommand(item)}
+                          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-9 sm:min-w-9"
+                        >
+                          <RotateCw className="h-4 w-4" aria-hidden={true} />
                         </button>
                       )}
                     </div>
