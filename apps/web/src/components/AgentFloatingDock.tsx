@@ -30,6 +30,7 @@ import {
 } from "react";
 import {
   browserWebLlm,
+  isMobileDevice,
   isWebGpuSupported,
   selectAiExecutionRoute,
   type WebLlmStatus,
@@ -113,8 +114,12 @@ export function AgentFloatingDock({
   const [byokKey, setByokKey] = useState("");
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
 
-  // Browser WebLLM state (default engine when no remote connection is active)
-  const webGpuSupported = useMemo(() => isWebGpuSupported(), []);
+  // Browser WebLLM state (default engine on desktop when no remote connection is active)
+  const isMobile = useMemo(() => isMobileDevice(), []);
+  const webGpuSupported = useMemo(
+    () => !isMobile && isWebGpuSupported(),
+    [isMobile],
+  );
   const [webLlmStatus, setWebLlmStatus] = useState<WebLlmStatus>(() =>
     browserWebLlm.getStatus(),
   );
@@ -236,6 +241,7 @@ export function AgentFloatingDock({
         isAuthenticated,
         hasActiveRemoteConnection: Boolean(activeRemoteConnection),
         webGpuSupported,
+        isMobile,
       });
 
       // 2. Priority 1: Remote backend AgentOrchestrator (ChatGPT Plan Sharing / BYOK) when configured
@@ -553,6 +559,10 @@ export function AgentFloatingDock({
                     {t(locale, "agent.ui.webllmRemoteActive", {
                       label: activeRemoteConnection.label,
                     })}
+                  </span>
+                ) : isMobile ? (
+                  <span className="truncate">
+                    {t(locale, "agent.ui.webllmMobileDisabled")}
                   </span>
                 ) : !webGpuSupported ? (
                   <span className="truncate">
