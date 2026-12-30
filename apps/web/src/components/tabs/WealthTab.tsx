@@ -70,6 +70,7 @@ export function WealthTab({
   const [invCurrent, setInvCurrent] = useState("");
   const [invCurrency, setInvCurrency] = useState(preferences.baseCurrency);
   const [invError, setInvError] = useState<string | null>(null);
+  const [editingInvId, setEditingInvId] = useState<string | null>(null);
 
   // Net worth form state
   const [nwKind, setNwKind] = useState<NetWorthKind>("asset");
@@ -105,6 +106,29 @@ export function WealthTab({
     ],
   );
 
+  const resetInvForm = () => {
+    setEditingInvId(null);
+    setInvName("");
+    setInvSymbol("");
+    setInvPurchasedAt("");
+    setInvTrackPrice(false);
+    setInvInvested("");
+    setInvCurrent("");
+  };
+
+  const startEditInv = (item: (typeof investmentsSummary.items)[number]) => {
+    setEditingInvId(item.id);
+    setInvType(item.assetType);
+    setInvName(item.name);
+    setInvSymbol(item.symbol ?? "");
+    setInvPurchasedAt(item.purchasedAt ?? "");
+    setInvTrackPrice(item.trackPrice ?? false);
+    setInvInvested(item.investedAmount);
+    setInvCurrent(item.currentValue);
+    setInvCurrency(item.currency);
+    setInvError(null);
+  };
+
   const handleAddInvestment = async (e: FormEvent) => {
     e.preventDefault();
     setInvError(null);
@@ -119,7 +143,7 @@ export function WealthTab({
       issuedAtUtc: new Date().toISOString(),
       type: "investment.upsert",
       payload: {
-        investmentId: generateUuid(),
+        investmentId: editingInvId ?? generateUuid(),
         assetType: invType.trim() || "Crypto",
         name: invName.trim(),
         ...(invSymbol.trim() ? { symbol: invSymbol.trim().toUpperCase() } : {}),
@@ -130,12 +154,7 @@ export function WealthTab({
         currency: invCurrency.trim().toUpperCase() || preferences.baseCurrency,
       },
     });
-    setInvName("");
-    setInvSymbol("");
-    setInvPurchasedAt("");
-    setInvTrackPrice(false);
-    setInvInvested("");
-    setInvCurrent("");
+    resetInvForm();
   };
 
   const resetNwForm = () => {
@@ -323,7 +342,11 @@ export function WealthTab({
               investmentsSummary.items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-2.5 rounded-xl border border-(--border-subtle) bg-(--bg-input) px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  className={`flex flex-col gap-2.5 rounded-xl border bg-(--bg-input) px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                    editingInvId === item.id
+                      ? "border-emerald-500/60 ring-1 ring-emerald-500/40"
+                      : "border-(--border-subtle)"
+                  }`}
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-(--text-primary)">
@@ -392,6 +415,19 @@ export function WealthTab({
 
                     <button
                       type="button"
+                      aria-label={
+                        locale === "en"
+                          ? `Edit investment ${item.name}`
+                          : `Editar inversión ${item.name}`
+                      }
+                      onClick={() => startEditInv(item)}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-9 sm:min-w-9"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden={true} />
+                    </button>
+
+                    <button
+                      type="button"
                       aria-label={`Eliminar inversión ${item.name}`}
                       onClick={() =>
                         void onDispatchCommand({
@@ -417,6 +453,16 @@ export function WealthTab({
             className="mt-5 space-y-3 border-t border-(--border-subtle) pt-5"
             noValidate
           >
+            {editingInvId && (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+              >
+                {locale === "en"
+                  ? "Editing investment — changes are saved when you confirm."
+                  : "Editando inversión — los cambios se guardan al confirmar."}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
@@ -579,16 +625,47 @@ export function WealthTab({
               </p>
             )}
 
-            <button
-              type="submit"
-              aria-label="Añadir inversión"
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-            >
-              <Plus className="h-4 w-4" aria-hidden={true} />
-              <span>
-                {locale === "en" ? "Add investment" : "Añadir inversión"}
-              </span>
-            </button>
+            <div className="flex gap-2">
+              {editingInvId && (
+                <button
+                  type="button"
+                  onClick={resetInvForm}
+                  aria-label={
+                    locale === "en" ? "Cancel edit" : "Cancelar edición"
+                  }
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-(--border-subtle) bg-(--bg-surface-strong) px-4 py-2 text-sm font-medium text-(--text-secondary) hover:text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="h-4 w-4" aria-hidden={true} />
+                  <span>{locale === "en" ? "Cancel" : "Cancelar"}</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label={
+                  editingInvId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : "Añadir inversión"
+                }
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              >
+                {editingInvId ? (
+                  <Check className="h-4 w-4" aria-hidden={true} />
+                ) : (
+                  <Plus className="h-4 w-4" aria-hidden={true} />
+                )}
+                <span>
+                  {editingInvId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : locale === "en"
+                      ? "Add investment"
+                      : "Añadir inversión"}
+                </span>
+              </button>
+            </div>
           </form>
         </section>
 
