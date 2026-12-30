@@ -101,6 +101,7 @@ export function registerRecurringRoutes(
           frequency: r.frequency,
           dayOfMonth: r.dayOfMonth,
           dayOfWeek: r.dayOfWeek,
+          monthOfYear: r.monthOfYear,
           description: r.description,
           isActive: r.isActive,
           lastTriggeredLocalDate: r.lastTriggeredLocalDate,

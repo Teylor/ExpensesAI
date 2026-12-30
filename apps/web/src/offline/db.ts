@@ -62,6 +62,8 @@ export interface LocalRecurringRule {
   frequency: FinancialPeriod;
   dayOfMonth: number | null;
   dayOfWeek: number | null;
+  /** Yearly only: calendar month (1-12) of the due date (Seed 20). */
+  monthOfYear: number | null;
   description: string;
   isActive: boolean;
   lastTriggeredLocalDate: string | null;

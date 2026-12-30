@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import {
   advanceNextDueLocalDate,
-  computeInitialNextDueLocalDate,
   createMoney,
   type FinancialPeriod,
   isRecurringRuleDue,
   normalizeCurrencyCode,
+  resolveRecurringNextDueOnUpsert,
   toDbNumericString,
   toLocalDate,
   type UserPreferences,
@@ -34,6 +34,8 @@ export interface StoredRecurringRule {
   readonly frequency: FinancialPeriod;
   readonly dayOfMonth: number | null;
   readonly dayOfWeek: number | null;
+  /** Yearly only: calendar month (1-12) of the due date (Seed 20). */
+  readonly monthOfYear: number | null;
   readonly description: string;
   readonly isActive: boolean;
   readonly lastTriggeredLocalDate: string | null;
@@ -124,6 +126,7 @@ export class RecurringService {
       frequency: FinancialPeriod;
       dayOfMonth?: number | null;
       dayOfWeek?: number | null;
+      monthOfYear?: number | null;
       description: string;
       isActive?: boolean;
       lastTriggeredLocalDate?: string | null;
@@ -153,23 +156,53 @@ export class RecurringService {
     const previous = await this.repository.findById(userId, ruleId, false);
 
     const amountMoney = createMoney(input.amount, currency);
-    const dayOfMonth =
-      input.dayOfMonth !== undefined
-        ? input.dayOfMonth
-        : (previous?.dayOfMonth ?? null);
-    const dayOfWeek =
-      input.dayOfWeek !== undefined
-        ? input.dayOfWeek
-        : (previous?.dayOfWeek ?? null);
 
+    // Seed 20: day fields are normalized against the target frequency so a
+    // frequency change never leaves stale dayOfWeek/dayOfMonth/monthOfYear.
+    const usesDayOfWeek = input.frequency === "weekly";
+    const usesDayOfMonth =
+      input.frequency === "monthly" ||
+      input.frequency === "quarterly" ||
+      input.frequency === "yearly";
+    const usesMonthOfYear =
+      input.frequency === "yearly" || input.frequency === "quarterly";
+
+    const dayOfWeek = usesDayOfWeek
+      ? input.dayOfWeek !== undefined
+        ? input.dayOfWeek
+        : (previous?.dayOfWeek ?? null)
+      : null;
+    const dayOfMonth = usesDayOfMonth
+      ? input.dayOfMonth !== undefined
+        ? input.dayOfMonth
+        : (previous?.dayOfMonth ?? null)
+      : null;
+    const monthOfYear = usesMonthOfYear
+      ? input.monthOfYear !== undefined
+        ? input.monthOfYear
+        : (previous?.monthOfYear ?? null)
+      : null;
+
+    // Seed 20: editing without changing the schedule preserves nextDueLocalDate;
+    // a schedule change (or a new rule) recomputes it from today.
     const nextDueLocalDate =
       input.nextDueLocalDate ??
-      computeInitialNextDueLocalDate(
+      resolveRecurringNextDueOnUpsert(
         {
           frequency: input.frequency,
-          ...(dayOfMonth !== null ? { dayOfMonth } : {}),
-          ...(dayOfWeek !== null ? { dayOfWeek } : {}),
+          dayOfMonth,
+          dayOfWeek,
+          monthOfYear,
         },
+        previous
+          ? {
+              frequency: previous.frequency,
+              dayOfMonth: previous.dayOfMonth,
+              dayOfWeek: previous.dayOfWeek,
+              monthOfYear: previous.monthOfYear,
+            }
+          : null,
+        previous?.nextDueLocalDate ?? null,
         todayLocalDate,
       );
 
@@ -187,6 +220,7 @@ export class RecurringService {
       frequency: input.frequency,
       dayOfMonth,
       dayOfWeek,
+      monthOfYear,
       description: input.description.trim(),
       isActive: input.isActive ?? true,
       lastTriggeredLocalDate:
@@ -290,6 +324,9 @@ export class RecurringService {
                 ? { dayOfMonth: rule.dayOfMonth }
                 : {}),
               ...(rule.dayOfWeek !== null ? { dayOfWeek: rule.dayOfWeek } : {}),
+              ...(rule.monthOfYear !== null
+                ? { monthOfYear: rule.monthOfYear }
+                : {}),
             },
             currentLocalDate,
           );
@@ -338,6 +375,9 @@ export function registerRecurringCommandHandlers(
         ...(payload.dayOfWeek !== undefined
           ? { dayOfWeek: payload.dayOfWeek }
           : {}),
+        ...(payload.monthOfYear !== undefined
+          ? { monthOfYear: payload.monthOfYear }
+          : {}),
         description: payload.description,
         isActive: payload.isActive,
       });
@@ -377,6 +417,7 @@ export function registerRecurringCommandHandlers(
         frequency: prev.frequency,
         dayOfMonth: prev.dayOfMonth,
         dayOfWeek: prev.dayOfWeek,
+        monthOfYear: prev.monthOfYear,
         description: prev.description,
         isActive: prev.isActive,
         lastTriggeredLocalDate: prev.lastTriggeredLocalDate,
@@ -499,6 +540,7 @@ export class PostgresRecurringRepository implements RecurringRepository {
         frequency: rule.frequency,
         dayOfMonth: rule.dayOfMonth,
         dayOfWeek: rule.dayOfWeek,
+        monthOfYear: rule.monthOfYear,
         description: rule.description,
         isActive: rule.isActive,
         lastTriggeredLocalDate: rule.lastTriggeredLocalDate,
@@ -518,6 +560,7 @@ export class PostgresRecurringRepository implements RecurringRepository {
           frequency: rule.frequency,
           dayOfMonth: rule.dayOfMonth,
           dayOfWeek: rule.dayOfWeek,
+          monthOfYear: rule.monthOfYear,
           description: rule.description,
           isActive: rule.isActive,
           lastTriggeredLocalDate: rule.lastTriggeredLocalDate,
@@ -557,6 +600,7 @@ export class PostgresRecurringRepository implements RecurringRepository {
       frequency: row.frequency as FinancialPeriod,
       dayOfMonth: row.dayOfMonth,
       dayOfWeek: row.dayOfWeek,
+      monthOfYear: row.monthOfYear,
       description: row.description,
       isActive: row.isActive,
       lastTriggeredLocalDate: row.lastTriggeredLocalDate,

@@ -11,13 +11,16 @@ import {
 import {
   ArrowLeftRight,
   CalendarClock,
+  Check,
   ChevronDown,
   ChevronUp,
+  Pencil,
   Plus,
   Trash2,
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import type { ActivitySubTab, AppTab } from "../../navigation/tabs.js";
@@ -44,6 +47,66 @@ export interface ActivityTabProps {
 
 const INPUT_CLASS =
   "min-h-11 w-full rounded-xl border border-(--border-subtle) bg-(--bg-input) px-3.5 py-2 text-base text-(--text-primary) placeholder:text-(--text-secondary) focus-visible:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-10 sm:text-sm";
+
+/** ISO day-of-week labels (1 = Monday … 7 = Sunday), Seed 20. */
+const WEEKDAY_LABELS_ES = [
+  "Lunes",
+  "Martes",
+  "Miércoles",
+  "Jueves",
+  "Viernes",
+  "Sábado",
+  "Domingo",
+] as const;
+const WEEKDAY_LABELS_EN = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+const MONTH_LABELS_ES = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+] as const;
+const MONTH_LABELS_EN = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Pre-built select options (Seed 20) so React keys are stable values, not indexes. */
+const WEEKDAY_OPTIONS = WEEKDAY_LABELS_ES.map((labelEs, idx) => ({
+  value: String(idx + 1),
+  labelEs,
+  labelEn: WEEKDAY_LABELS_EN[idx],
+}));
+const MONTH_OPTIONS = MONTH_LABELS_ES.map((labelEs, idx) => ({
+  value: String(idx + 1),
+  labelEs,
+  labelEn: MONTH_LABELS_EN[idx],
+}));
 
 export function ActivityTab({
   accounts,
@@ -83,9 +146,12 @@ export function ActivityTab({
   const [recKind, setRecKind] = useState<"income" | "expense">("expense");
   const [recFrequency, setRecFrequency] = useState<FinancialPeriod>("monthly");
   const [recDayOfMonth, setRecDayOfMonth] = useState("1");
+  const [recDayOfWeek, setRecDayOfWeek] = useState("1");
+  const [recMonthOfYear, setRecMonthOfYear] = useState("1");
   const [recAmount, setRecAmount] = useState("");
   const [recDescription, setRecDescription] = useState("");
   const [recError, setRecError] = useState<string | null>(null);
+  const [editingRecId, setEditingRecId] = useState<string | null>(null);
 
   useEffect(() => {
     const firstId = accounts[0]?.id ?? "";
@@ -172,7 +238,30 @@ export function ActivityTab({
     });
   };
 
-  const handleCreateRecurring = async (e: FormEvent) => {
+  const resetRecForm = () => {
+    setEditingRecId(null);
+    setRecAmount("");
+    setRecDescription("");
+    setRecDayOfMonth("1");
+    setRecDayOfWeek("1");
+    setRecMonthOfYear("1");
+    setRecFrequency("monthly");
+  };
+
+  const startEditRec = (rule: LocalRecurringRule) => {
+    setEditingRecId(rule.id);
+    setRecAccountId(rule.accountId);
+    setRecKind(rule.kind);
+    setRecFrequency(rule.frequency);
+    setRecDayOfMonth(String(rule.dayOfMonth ?? 1));
+    setRecDayOfWeek(String(rule.dayOfWeek ?? 1));
+    setRecMonthOfYear(String(rule.monthOfYear ?? 1));
+    setRecAmount(rule.amount);
+    setRecDescription(rule.description);
+    setRecError(null);
+  };
+
+  const handleSaveRecurring = async (e: FormEvent) => {
     e.preventDefault();
     setRecError(null);
     const targetAcc = accounts.find((a) => a.id === recAccountId);
@@ -188,28 +277,46 @@ export function ActivityTab({
       return;
     }
 
-    const dayNum = Number(recDayOfMonth);
+    const dayOfMonthNum = Number(recDayOfMonth);
+    const dayOfWeekNum = Number(recDayOfWeek);
+    const monthOfYearNum = Number(recMonthOfYear);
     await onDispatchCommand({
       commandId: generateUuid(),
       actor: "manual",
       issuedAtUtc: new Date().toISOString(),
       type: "recurring.upsert",
       payload: {
-        ruleId: generateUuid(),
+        ruleId: editingRecId ?? generateUuid(),
         kind: recKind,
         accountId: targetAcc.id,
         amount: recAmount.trim(),
         currency: targetAcc.currency,
         frequency: recFrequency,
-        ...(Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 31
-          ? { dayOfMonth: dayNum }
+        ...(recFrequency === "weekly" &&
+        Number.isInteger(dayOfWeekNum) &&
+        dayOfWeekNum >= 1 &&
+        dayOfWeekNum <= 7
+          ? { dayOfWeek: dayOfWeekNum }
+          : {}),
+        ...((recFrequency === "monthly" ||
+          recFrequency === "quarterly" ||
+          recFrequency === "yearly") &&
+        Number.isInteger(dayOfMonthNum) &&
+        dayOfMonthNum >= 1 &&
+        dayOfMonthNum <= 31
+          ? { dayOfMonth: dayOfMonthNum }
+          : {}),
+        ...((recFrequency === "yearly" || recFrequency === "quarterly") &&
+        Number.isInteger(monthOfYearNum) &&
+        monthOfYearNum >= 1 &&
+        monthOfYearNum <= 12
+          ? { monthOfYear: monthOfYearNum }
           : {}),
         description: recDescription.trim(),
         isActive: true,
       },
     });
-    setRecAmount("");
-    setRecDescription("");
+    resetRecForm();
   };
 
   const handleDeleteRecurring = async (ruleId: string) => {
@@ -726,7 +833,11 @@ export function ActivityTab({
                 return (
                   <div
                     key={rule.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-(--border-subtle) bg-(--bg-input) px-3.5 py-2.5"
+                    className={`flex items-center justify-between gap-3 rounded-xl border bg-(--bg-input) px-3.5 py-2.5 ${
+                      editingRecId === rule.id
+                        ? "border-emerald-500/60 ring-1 ring-emerald-500/40"
+                        : "border-(--border-subtle)"
+                    }`}
                   >
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-(--text-primary)">
@@ -751,6 +862,18 @@ export function ActivityTab({
                       </span>
                       <button
                         type="button"
+                        aria-label={
+                          locale === "en"
+                            ? `Edit recurring rule ${rule.description}`
+                            : `Editar regla recurrente ${rule.description}`
+                        }
+                        onClick={() => startEditRec(rule)}
+                        className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-9 sm:min-w-9"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden={true} />
+                      </button>
+                      <button
+                        type="button"
                         aria-label={`Eliminar regla ${rule.description}`}
                         onClick={() => void handleDeleteRecurring(rule.id)}
                         className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-rose-500/15 hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-9 sm:min-w-9"
@@ -765,10 +888,20 @@ export function ActivityTab({
           </div>
 
           <form
-            onSubmit={(e) => void handleCreateRecurring(e)}
+            onSubmit={(e) => void handleSaveRecurring(e)}
             className="mt-5 space-y-3 border-t border-(--border-subtle) pt-5"
             noValidate
           >
+            {editingRecId && (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+              >
+                {locale === "en"
+                  ? "Editing rule — changes are saved when you confirm."
+                  : "Editando regla — los cambios se guardan al confirmar."}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <div>
                 <label
@@ -894,27 +1027,99 @@ export function ActivityTab({
                 </select>
               </div>
 
-              <div>
-                <label
-                  htmlFor="rec-day-input"
-                  className="mb-1 block text-xs font-medium text-(--text-secondary)"
-                >
-                  {locale === "en" ? "Day of month" : "Día del mes"}
-                </label>
-                <input
-                  id="rec-day-input"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={31}
-                  disabled={noAccounts}
-                  placeholder="1"
-                  aria-label="Día del mes"
-                  value={recDayOfMonth}
-                  onChange={(e) => setRecDayOfMonth(e.target.value)}
-                  className={INPUT_CLASS}
-                />
-              </div>
+              {recFrequency === "weekly" && (
+                <div>
+                  <label
+                    htmlFor="rec-weekday-select"
+                    className="mb-1 block text-xs font-medium text-(--text-secondary)"
+                  >
+                    {locale === "en" ? "Day of week" : "Día de la semana"}
+                  </label>
+                  <select
+                    id="rec-weekday-select"
+                    aria-label={
+                      locale === "en" ? "Day of week" : "Día de la semana"
+                    }
+                    disabled={noAccounts}
+                    value={recDayOfWeek}
+                    onChange={(e) => setRecDayOfWeek(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    {WEEKDAY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {locale === "en" ? opt.labelEn : opt.labelEs}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {(recFrequency === "monthly" ||
+                recFrequency === "quarterly" ||
+                recFrequency === "yearly") && (
+                <div>
+                  <label
+                    htmlFor="rec-day-input"
+                    className="mb-1 block text-xs font-medium text-(--text-secondary)"
+                  >
+                    {locale === "en" ? "Day of month" : "Día del mes"}
+                  </label>
+                  <input
+                    id="rec-day-input"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={31}
+                    disabled={noAccounts}
+                    placeholder="1"
+                    aria-label={
+                      locale === "en" ? "Day of month" : "Día del mes"
+                    }
+                    value={recDayOfMonth}
+                    onChange={(e) => setRecDayOfMonth(e.target.value)}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+              )}
+
+              {(recFrequency === "yearly" || recFrequency === "quarterly") && (
+                <div>
+                  <label
+                    htmlFor="rec-month-select"
+                    className="mb-1 block text-xs font-medium text-(--text-secondary)"
+                  >
+                    {recFrequency === "quarterly"
+                      ? locale === "en"
+                        ? "Anchor month"
+                        : "Mes ancla"
+                      : locale === "en"
+                        ? "Month"
+                        : "Mes"}
+                  </label>
+                  <select
+                    id="rec-month-select"
+                    aria-label={
+                      recFrequency === "quarterly"
+                        ? locale === "en"
+                          ? "Anchor month"
+                          : "Mes ancla"
+                        : locale === "en"
+                          ? "Month"
+                          : "Mes"
+                    }
+                    disabled={noAccounts}
+                    value={recMonthOfYear}
+                    onChange={(e) => setRecMonthOfYear(e.target.value)}
+                    className={INPUT_CLASS}
+                  >
+                    {MONTH_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {locale === "en" ? opt.labelEn : opt.labelEs}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
 
             {recError && (
@@ -926,17 +1131,48 @@ export function ActivityTab({
               </p>
             )}
 
-            <button
-              type="submit"
-              disabled={noAccounts}
-              aria-label="Añadir regla recurrente"
-              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50 sm:w-auto"
-            >
-              <Plus className="h-4 w-4" aria-hidden={true} />
-              <span>
-                {locale === "en" ? "Add recurring rule" : "Añadir recurrente"}
-              </span>
-            </button>
+            <div className="flex gap-2">
+              {editingRecId && (
+                <button
+                  type="button"
+                  onClick={resetRecForm}
+                  aria-label={
+                    locale === "en" ? "Cancel edit" : "Cancelar edición"
+                  }
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-(--border-subtle) bg-(--bg-surface-strong) px-4 py-2 text-sm font-medium text-(--text-secondary) hover:text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="h-4 w-4" aria-hidden={true} />
+                  <span>{locale === "en" ? "Cancel" : "Cancelar"}</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                disabled={noAccounts}
+                aria-label={
+                  editingRecId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : "Añadir recurrente"
+                }
+                className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50 sm:flex-none"
+              >
+                {editingRecId ? (
+                  <Check className="h-4 w-4" aria-hidden={true} />
+                ) : (
+                  <Plus className="h-4 w-4" aria-hidden={true} />
+                )}
+                <span>
+                  {editingRecId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : locale === "en"
+                      ? "Add recurring rule"
+                      : "Añadir recurrente"}
+                </span>
+              </button>
+            </div>
           </form>
         </section>
       )}

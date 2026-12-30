@@ -2,10 +2,10 @@ import {
   addMoney,
   type CommandEnvelope,
   commandEnvelopeSchema,
-  computeInitialNextDueLocalDate,
   createMoney,
   normalizeCurrencyCode,
   resolveCrossRate,
+  resolveRecurringNextDueOnUpsert,
   subtractMoney,
   toLocalDate,
 } from "@agenticf/domain";
@@ -478,16 +478,43 @@ export class OutboxSyncEngine {
         const todayLocalDate = toLocalDate(this.now(), prefs.timezone);
         const currency = normalizeCurrencyCode(envelope.payload.currency);
         const amountMoney = createMoney(envelope.payload.amount, currency);
-        const nextDueLocalDate = computeInitialNextDueLocalDate(
+
+        // Seed 20: normalize day fields against the target frequency and keep
+        // nextDueLocalDate when the schedule is unchanged (parity with the API).
+        const usesDayOfWeek = envelope.payload.frequency === "weekly";
+        const usesDayOfMonth =
+          envelope.payload.frequency === "monthly" ||
+          envelope.payload.frequency === "quarterly" ||
+          envelope.payload.frequency === "yearly";
+        const usesMonthOfYear =
+          envelope.payload.frequency === "yearly" ||
+          envelope.payload.frequency === "quarterly";
+        const dayOfWeek = usesDayOfWeek
+          ? (envelope.payload.dayOfWeek ?? prev?.dayOfWeek ?? null)
+          : null;
+        const dayOfMonth = usesDayOfMonth
+          ? (envelope.payload.dayOfMonth ?? prev?.dayOfMonth ?? null)
+          : null;
+        const monthOfYear = usesMonthOfYear
+          ? (envelope.payload.monthOfYear ?? prev?.monthOfYear ?? null)
+          : null;
+
+        const nextDueLocalDate = resolveRecurringNextDueOnUpsert(
           {
             frequency: envelope.payload.frequency,
-            ...(envelope.payload.dayOfMonth !== undefined
-              ? { dayOfMonth: envelope.payload.dayOfMonth }
-              : {}),
-            ...(envelope.payload.dayOfWeek !== undefined
-              ? { dayOfWeek: envelope.payload.dayOfWeek }
-              : {}),
+            dayOfMonth,
+            dayOfWeek,
+            monthOfYear,
           },
+          prev
+            ? {
+                frequency: prev.frequency,
+                dayOfMonth: prev.dayOfMonth,
+                dayOfWeek: prev.dayOfWeek,
+                monthOfYear: prev.monthOfYear ?? null,
+              }
+            : null,
+          prev?.nextDueLocalDate ?? null,
           todayLocalDate,
         );
 
@@ -499,8 +526,9 @@ export class OutboxSyncEngine {
           amount: amountMoney.amount,
           currency,
           frequency: envelope.payload.frequency,
-          dayOfMonth: envelope.payload.dayOfMonth ?? null,
-          dayOfWeek: envelope.payload.dayOfWeek ?? null,
+          dayOfMonth,
+          dayOfWeek,
+          monthOfYear,
           description: envelope.payload.description.trim(),
           isActive: envelope.payload.isActive,
           lastTriggeredLocalDate: prev?.lastTriggeredLocalDate ?? null,

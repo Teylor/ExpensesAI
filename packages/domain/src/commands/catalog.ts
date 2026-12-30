@@ -115,6 +115,8 @@ const recurringUpsertPayloadSchema = z.object({
   frequency: financialPeriodSchema,
   dayOfMonth: z.number().int().min(1).max(31).optional(),
   dayOfWeek: z.number().int().min(1).max(7).optional(),
+  /** Yearly only: calendar month (1-12) of the due date (Seed 20). */
+  monthOfYear: z.number().int().min(1).max(12).optional(),
   categoryId: z.uuid().optional(),
   description: z.string().trim().min(1).max(240),
   isActive: z.boolean().default(true),
