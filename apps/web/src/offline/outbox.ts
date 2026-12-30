@@ -382,6 +382,88 @@ export class OutboxSyncEngine {
         };
       }
 
+      case "transaction.update": {
+        const prev = await this.db.transactions.get(
+          envelope.payload.transactionId,
+        );
+        if (!prev || prev.kind === "transfer") return null;
+
+        const targetAccountId = envelope.payload.accountId ?? prev.accountId;
+        const currency = normalizeCurrencyCode(
+          envelope.payload.currency ?? prev.currency,
+        );
+        const kind = envelope.payload.kind ?? prev.kind;
+        const amountMoney = createMoney(
+          envelope.payload.amount ?? prev.amount,
+          currency,
+        );
+
+        // Validate the target account and currency before mutating anything.
+        const targetAcc = await this.db.accounts.get(targetAccountId);
+        if (!targetAcc) return null;
+        if (currency !== normalizeCurrencyCode(targetAcc.currency)) return null;
+
+        // Revert the previous balance effect first (account may change).
+        const prevAcc = await this.db.accounts.get(prev.accountId);
+        if (prevAcc) {
+          const cur = createMoney(prevAcc.balance, prevAcc.currency);
+          const prevMoney = createMoney(prev.amount, prevAcc.currency);
+          const reverted =
+            prev.kind === "income"
+              ? subtractMoney(cur, prevMoney)
+              : addMoney(cur, prevMoney);
+          await this.db.accounts.put({
+            ...prevAcc,
+            balance: reverted.amount,
+            updatedAt: nowIso,
+          });
+        }
+
+        // Re-read the target account (balance may have changed above) and
+        // apply the new effect.
+        const targetAccFresh = await this.db.accounts.get(targetAccountId);
+        if (!targetAccFresh) return null;
+        const cur = createMoney(
+          targetAccFresh.balance,
+          targetAccFresh.currency,
+        );
+        const next =
+          kind === "income"
+            ? addMoney(cur, amountMoney)
+            : subtractMoney(cur, amountMoney);
+        await this.db.accounts.put({
+          ...targetAccFresh,
+          balance: next.amount,
+          updatedAt: nowIso,
+        });
+
+        const prefs = await this.db.getPreferences();
+        const occurredAt = envelope.payload.occurredAtUtc ?? prev.occurredAtUtc;
+        const localDate = toLocalDate(new Date(occurredAt), prefs.timezone);
+        const nextTx: LocalTransaction = {
+          ...prev,
+          kind,
+          accountId: targetAccFresh.id,
+          categoryId:
+            envelope.payload.categoryId !== undefined
+              ? envelope.payload.categoryId
+              : prev.categoryId,
+          amount: amountMoney.amount,
+          currency,
+          occurredAtUtc: occurredAt,
+          localDate,
+          timezone: prefs.timezone,
+          description: envelope.payload.description?.trim() ?? prev.description,
+          clientOrPayee:
+            envelope.payload.clientOrPayee !== undefined
+              ? (envelope.payload.clientOrPayee?.trim() ?? null)
+              : prev.clientOrPayee,
+        };
+        await this.db.transactions.put(nextTx);
+
+        return { kind: "undo_transaction_update", previous: prev };
+      }
+
       case "transaction.transfer": {
         const fromAcc = await this.db.accounts.get(
           envelope.payload.fromAccountId,
@@ -674,6 +756,45 @@ export class OutboxSyncEngine {
             updatedAt: this.now().toISOString(),
           });
         }
+        break;
+      }
+      case "undo_transaction_update": {
+        const prev = snapshot.previous as LocalTransaction;
+        const current = await this.db.transactions.get(prev.id);
+        if (!current) break;
+
+        // Revert the current effect on its account.
+        if (current.kind !== "transfer") {
+          const curAcc = await this.db.accounts.get(current.accountId);
+          if (curAcc) {
+            const cur = createMoney(curAcc.balance, curAcc.currency);
+            const m = createMoney(current.amount, curAcc.currency);
+            const reverted =
+              current.kind === "income"
+                ? subtractMoney(cur, m)
+                : addMoney(cur, m);
+            await this.db.accounts.put({
+              ...curAcc,
+              balance: reverted.amount,
+              updatedAt: this.now().toISOString(),
+            });
+          }
+        }
+
+        // Re-apply the previous effect on its account and restore the row.
+        const prevAcc = await this.db.accounts.get(prev.accountId);
+        if (prevAcc && prev.kind !== "transfer") {
+          const cur = createMoney(prevAcc.balance, prevAcc.currency);
+          const m = createMoney(prev.amount, prevAcc.currency);
+          const next =
+            prev.kind === "income" ? addMoney(cur, m) : subtractMoney(cur, m);
+          await this.db.accounts.put({
+            ...prevAcc,
+            balance: next.amount,
+            updatedAt: this.now().toISOString(),
+          });
+        }
+        await this.db.transactions.put(prev);
         break;
       }
       case "undo_transfer": {

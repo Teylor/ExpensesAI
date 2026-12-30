@@ -139,7 +139,9 @@ export function ActivityTab({
   const [txCategoryId, setTxCategoryId] = useState("");
   const [txDescription, setTxDescription] = useState("");
   const [txClient, setTxClient] = useState("");
+  const [txDate, setTxDate] = useState("");
   const [txError, setTxError] = useState<string | null>(null);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
 
   // Recurring form state (with explicit Account selector)
   const [recAccountId, setRecAccountId] = useState(accounts[0]?.id ?? "");
@@ -202,6 +204,26 @@ export function ActivityTab({
             : {}),
         },
       });
+    } else if (editingTxId) {
+      await onDispatchCommand({
+        commandId: generateUuid(),
+        actor: "manual",
+        issuedAtUtc: new Date().toISOString(),
+        type: "transaction.update",
+        payload: {
+          transactionId: editingTxId,
+          kind: txKind,
+          accountId: sourceAcc.id,
+          amount: txAmount.trim(),
+          currency: sourceAcc.currency,
+          categoryId: txCategoryId || null,
+          ...(txDescription.trim()
+            ? { description: txDescription.trim() }
+            : {}),
+          clientOrPayee: txClient.trim() || null,
+          ...(txDate ? { occurredAtUtc: `${txDate}T12:00:00.000Z` } : {}),
+        },
+      });
     } else {
       await onDispatchCommand({
         commandId: generateUuid(),
@@ -217,15 +239,41 @@ export function ActivityTab({
           ...(txCategoryId ? { categoryId: txCategoryId } : {}),
           description: txDescription.trim() || txKind,
           ...(txClient.trim() ? { clientOrPayee: txClient.trim() } : {}),
+          ...(txDate ? { occurredAtUtc: `${txDate}T12:00:00.000Z` } : {}),
           source: "manual",
         },
       });
     }
 
+    resetTxForm();
+  };
+
+  const startEditTx = (tx: LocalTransaction) => {
+    setEditingTxId(tx.id);
+    setTxKind(tx.kind === "transfer" ? "expense" : tx.kind);
+    setTxAccountId(tx.accountId);
+    setTxCategoryId(tx.categoryId ?? "");
+    setTxAmount(tx.amount);
+    setTxDestAmount("");
+    setTxDescription(tx.description);
+    setTxClient(tx.clientOrPayee ?? "");
+    setTxDate(tx.occurredAtUtc.slice(0, 10));
+    setTxError(null);
+    setSubTab("transactions");
+  };
+
+  const resetTxForm = () => {
+    setEditingTxId(null);
+    setTxKind("expense");
+    setTxAccountId(accounts[0]?.id ?? "");
+    setTxToAccountId("");
+    setTxCategoryId("");
     setTxAmount("");
     setTxDestAmount("");
     setTxDescription("");
     setTxClient("");
+    setTxDate("");
+    setTxError(null);
   };
 
   const handleDeleteTransaction = async (transactionId: string) => {
@@ -648,6 +696,26 @@ export function ActivityTab({
                   )}
                 </div>
 
+                {txKind !== "transfer" && (
+                  <div>
+                    <label
+                      htmlFor="tx-date-input"
+                      className="mb-1 block text-xs font-medium text-(--text-secondary)"
+                    >
+                      {locale === "en" ? "Date" : "Fecha"}
+                    </label>
+                    <input
+                      id="tx-date-input"
+                      type="date"
+                      disabled={noAccounts}
+                      aria-label={locale === "en" ? "Date" : "Fecha"}
+                      value={txDate}
+                      onChange={(e) => setTxDate(e.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label
                     htmlFor="tx-description-input"
@@ -680,12 +748,35 @@ export function ActivityTab({
                   </p>
                 )}
 
+                {editingTxId && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-950/40 px-3 py-2">
+                    <p className="text-xs text-amber-200">
+                      {locale === "en"
+                        ? "Editing transaction. You can revert this change with Undo."
+                        : "Editando movimiento. Puedes revertirlo con Undo."}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={resetTxForm}
+                      className="inline-flex min-h-9 items-center rounded-lg px-2.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"
+                    >
+                      {locale === "en" ? "Cancel" : "Cancelar"}
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={noAccounts}
                   className="flex min-h-11 w-full items-center justify-center rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 disabled:opacity-50"
                 >
-                  {locale === "en" ? "Save" : "Guardar"}
+                  {editingTxId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : locale === "en"
+                      ? "Save"
+                      : "Guardar"}
                 </button>
               </form>
             </div>
@@ -722,7 +813,11 @@ export function ActivityTab({
                   return (
                     <div
                       key={tx.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-(--border-subtle) bg-(--bg-input) px-3.5 py-2.5"
+                      className={`flex items-center justify-between gap-3 rounded-xl border bg-(--bg-input) px-3.5 py-2.5 ${
+                        editingTxId === tx.id
+                          ? "border-amber-500/50 ring-1 ring-amber-500/30"
+                          : "border-(--border-subtle)"
+                      }`}
                     >
                       <div className="flex min-w-0 items-center gap-3">
                         {tx.kind === "income" ? (
@@ -765,6 +860,20 @@ export function ActivityTab({
                           {tx.kind === "expense" ? "-" : ""}
                           {formatted}
                         </span>
+                        {tx.kind !== "transfer" && (
+                          <button
+                            type="button"
+                            aria-label={
+                              locale === "en"
+                                ? "Edit transaction"
+                                : "Editar movimiento"
+                            }
+                            onClick={() => startEditTx(tx)}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-9 sm:min-w-9"
+                          >
+                            <Pencil className="h-4 w-4" aria-hidden={true} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           aria-label="Eliminar movimiento"

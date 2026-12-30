@@ -80,6 +80,18 @@ const transactionRecordPayloadSchema = z.object({
   externalId: z.string().trim().min(1).max(160).optional(),
 });
 
+const transactionUpdatePayloadSchema = z.object({
+  transactionId: z.uuid(),
+  kind: z.enum(["income", "expense"]).optional(),
+  accountId: z.uuid().optional(),
+  amount: positiveDecimalStringSchema.optional(),
+  currency: currencyCodeSchema.optional(),
+  categoryId: z.uuid().nullable().optional(),
+  description: z.string().trim().min(1).max(240).optional(),
+  clientOrPayee: z.string().trim().min(1).max(120).nullable().optional(),
+  occurredAtUtc: z.iso.datetime().optional(),
+});
+
 const transactionTransferPayloadSchema = z
   .object({
     transactionId: z.uuid().optional(),
@@ -203,6 +215,11 @@ export const commandEnvelopeSchema = z.discriminatedUnion("type", [
     ...commandMetaFields,
     type: z.literal("transaction.record"),
     payload: transactionRecordPayloadSchema,
+  }),
+  z.object({
+    ...commandMetaFields,
+    type: z.literal("transaction.update"),
+    payload: transactionUpdatePayloadSchema,
   }),
   z.object({
     ...commandMetaFields,

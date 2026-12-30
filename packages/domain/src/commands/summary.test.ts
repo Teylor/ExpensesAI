@@ -63,6 +63,25 @@ describe("formatCommandActionSummary (localized one-line summaries for every com
     );
   });
 
+  it("formats transaction.update in ES and EN", () => {
+    const command: CommandEnvelope = {
+      ...BASE_META,
+      type: "transaction.update",
+      payload: {
+        transactionId: BANK_ID,
+        amount: "150.75",
+        description: "Supermercado corregido",
+      },
+    };
+
+    expect(formatCommandActionSummary(command, ES_PREFS)).toBe(
+      "Movimiento editado",
+    );
+    expect(formatCommandActionSummary(command, EN_PREFS)).toBe(
+      "Transaction edited",
+    );
+  });
+
   it("formats account.update with explicit name and with context-resolved fallback", () => {
     const renamed: CommandEnvelope = {
       ...BASE_META,

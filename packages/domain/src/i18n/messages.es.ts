@@ -179,6 +179,7 @@ export const messagesEs = {
   "action.summary.transaction.transfer":
     "Transferencia de {{amount}} desde {{fromAccount}} hacia {{toAccount}}",
   "action.summary.transaction.delete": "Movimiento eliminado",
+  "action.summary.transaction.update": "Movimiento editado",
   "action.summary.recurring.upsert":
     "Regla recurrente guardada: {{description}} ({{amount}}, {{period}})",
   "action.summary.recurring.delete": "Regla recurrente eliminada",

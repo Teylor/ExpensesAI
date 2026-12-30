@@ -67,6 +67,26 @@ export interface TransactionsRepository {
     txId: string,
     deletedAt: Date | null,
   ): Promise<StoredTransaction | null>;
+  update(
+    userId: string,
+    txId: string,
+    patch: Partial<
+      Pick<
+        StoredTransaction,
+        | "kind"
+        | "accountId"
+        | "categoryId"
+        | "amount"
+        | "currency"
+        | "fxRateToBase"
+        | "occurredAtUtc"
+        | "localDate"
+        | "timezone"
+        | "description"
+        | "clientOrPayee"
+      >
+    >,
+  ): Promise<StoredTransaction | null>;
   listByUser(
     userId: string,
     filters: TransactionListFilters,
@@ -86,6 +106,13 @@ export class AccountCurrencyMismatchError extends Error {
       `Transaction currency (${actualCurrency}) does not match account currency (${expectedCurrency})`,
     );
     this.name = "AccountCurrencyMismatchError";
+  }
+}
+
+export class TransactionNotEditableError extends Error {
+  constructor(txId: string) {
+    super(`Transaction "${txId}" is not editable (only income/expense)`);
+    this.name = "TransactionNotEditableError";
   }
 }
 
@@ -357,6 +384,117 @@ export class TransactionsService {
     return tx;
   }
 
+  async updateTransaction(
+    userId: string,
+    transactionId: string,
+    changes: {
+      kind?: "income" | "expense";
+      accountId?: string;
+      amount?: string;
+      currency?: string;
+      categoryId?: string | null;
+      description?: string;
+      clientOrPayee?: string | null;
+      occurredAtUtc?: string;
+      fxRateToBaseOverride?: string;
+    },
+  ): Promise<{
+    transaction: StoredTransaction;
+    previous: StoredTransaction;
+    newBalance: string;
+  }> {
+    const existing = await this.repository.findById(
+      userId,
+      transactionId,
+      false,
+    );
+    if (!existing) {
+      throw new TransactionNotFoundError(transactionId);
+    }
+    if (existing.kind === "transfer") {
+      throw new TransactionNotEditableError(transactionId);
+    }
+
+    const accountId = changes.accountId ?? existing.accountId;
+    const account = await this.accountsRepository.findById(userId, accountId);
+    if (!account) {
+      throw new AccountNotFoundError(accountId);
+    }
+
+    const currency = normalizeCurrencyCode(
+      changes.currency ?? existing.currency,
+    );
+    if (currency !== account.currency) {
+      throw new AccountCurrencyMismatchError(account.currency, currency);
+    }
+
+    const kind = changes.kind ?? existing.kind;
+    const amount = createMoney(changes.amount ?? existing.amount, currency);
+    const categoryId =
+      changes.categoryId !== undefined
+        ? changes.categoryId
+        : existing.categoryId;
+    const description = (changes.description ?? existing.description).trim();
+    const clientOrPayee =
+      changes.clientOrPayee !== undefined
+        ? (changes.clientOrPayee?.trim() ?? null)
+        : existing.clientOrPayee;
+
+    const prefs = await this.getUserPreferences(userId);
+    const occurredAtUtc = changes.occurredAtUtc
+      ? new Date(changes.occurredAtUtc)
+      : existing.occurredAtUtc;
+    const localDate = toLocalDate(occurredAtUtc, prefs.timezone);
+    const fxRateToBase = await this.resolveFxRateToBase(
+      currency,
+      prefs.baseCurrency,
+      changes.fxRateToBaseOverride,
+    );
+
+    // Revert the previous balance effect before applying the new one, so
+    // account/kind/amount/currency changes stay consistent in both accounts.
+    await this.reverseTransactionBalanceEffect(userId, existing);
+
+    const updated: StoredTransaction = {
+      ...existing,
+      kind,
+      accountId: account.id,
+      categoryId,
+      amount: amount.amount,
+      currency,
+      fxRateToBase,
+      occurredAtUtc,
+      localDate,
+      timezone: prefs.timezone,
+      description,
+      clientOrPayee,
+    };
+
+    await this.repository.update(userId, transactionId, {
+      kind,
+      accountId: account.id,
+      categoryId,
+      amount: amount.amount,
+      currency,
+      fxRateToBase,
+      occurredAtUtc,
+      localDate,
+      timezone: prefs.timezone,
+      description,
+      clientOrPayee,
+    });
+
+    const newBalance = await this.applyAccountDelta(
+      userId,
+      account.id,
+      amount.amount,
+      currency,
+      kind === "income" ? "add" : "subtract",
+    );
+
+    return { transaction: updated, previous: existing, newBalance };
+  }
+
   private async applyTransactionBalanceEffect(
     userId: string,
     tx: StoredTransaction,
@@ -538,6 +676,85 @@ export function registerTransactionCommandHandlers(
     },
   });
 
+  commandBus.registerHandler("transaction.update", {
+    async execute(userId, payload) {
+      const { transaction, previous, newBalance } =
+        await transactionsService.updateTransaction(
+          userId,
+          payload.transactionId,
+          {
+            ...(payload.kind ? { kind: payload.kind } : {}),
+            ...(payload.accountId ? { accountId: payload.accountId } : {}),
+            ...(payload.amount ? { amount: payload.amount } : {}),
+            ...(payload.currency ? { currency: payload.currency } : {}),
+            ...(payload.categoryId !== undefined
+              ? { categoryId: payload.categoryId }
+              : {}),
+            ...(payload.description
+              ? { description: payload.description }
+              : {}),
+            ...(payload.clientOrPayee !== undefined
+              ? { clientOrPayee: payload.clientOrPayee }
+              : {}),
+            ...(payload.occurredAtUtc
+              ? { occurredAtUtc: payload.occurredAtUtc }
+              : {}),
+          },
+        );
+
+      return {
+        result: {
+          transactionId: transaction.id,
+          kind: transaction.kind,
+          amount: transaction.amount,
+          currency: transaction.currency,
+          newBalance,
+        },
+        // Full previous snapshot: Undo re-applies the prior state exactly
+        // (reverts the current delta and restores the old one).
+        inversePayload: {
+          transactionId: previous.id,
+          kind: previous.kind,
+          accountId: previous.accountId,
+          amount: previous.amount,
+          currency: previous.currency,
+          categoryId: previous.categoryId,
+          description: previous.description,
+          clientOrPayee: previous.clientOrPayee,
+          occurredAtUtc: previous.occurredAtUtc.toISOString(),
+        },
+      };
+    },
+    async undo(userId, inversePayload) {
+      const transactionId = String(inversePayload.transactionId);
+      await transactionsService.updateTransaction(userId, transactionId, {
+        kind: inversePayload.kind as "income" | "expense",
+        accountId: String(inversePayload.accountId),
+        amount: String(inversePayload.amount),
+        currency: String(inversePayload.currency),
+        description: String(inversePayload.description),
+        occurredAtUtc: String(inversePayload.occurredAtUtc),
+        ...(inversePayload.categoryId !== undefined
+          ? {
+              categoryId:
+                inversePayload.categoryId === null
+                  ? null
+                  : String(inversePayload.categoryId),
+            }
+          : {}),
+        ...(inversePayload.clientOrPayee !== undefined
+          ? {
+              clientOrPayee:
+                inversePayload.clientOrPayee === null
+                  ? null
+                  : String(inversePayload.clientOrPayee),
+            }
+          : {}),
+      });
+      return { transactionId, undone: true };
+    },
+  });
+
   commandBus.registerHandler("transaction.transfer", {
     async execute(userId, payload) {
       const { transaction, fromBalance, toBalance } =
@@ -666,6 +883,36 @@ export class PostgresTransactionsRepository implements TransactionsRepository {
     const rows = await this.dbClient.db
       .update(transactions)
       .set({ deletedAt })
+      .where(and(eq(transactions.userId, userId), eq(transactions.id, txId)))
+      .returning();
+
+    const row = rows[0];
+    return row ? this.mapRow(row) : null;
+  }
+
+  async update(
+    userId: string,
+    txId: string,
+    patch: Partial<
+      Pick<
+        StoredTransaction,
+        | "kind"
+        | "accountId"
+        | "categoryId"
+        | "amount"
+        | "currency"
+        | "fxRateToBase"
+        | "occurredAtUtc"
+        | "localDate"
+        | "timezone"
+        | "description"
+        | "clientOrPayee"
+      >
+    >,
+  ): Promise<StoredTransaction | null> {
+    const rows = await this.dbClient.db
+      .update(transactions)
+      .set(patch)
       .where(and(eq(transactions.userId, userId), eq(transactions.id, txId)))
       .returning();
 

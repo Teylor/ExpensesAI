@@ -177,6 +177,7 @@ export const messagesEn: MessageCatalog = {
   "action.summary.transaction.transfer":
     "Transfer of {{amount}} from {{fromAccount}} to {{toAccount}}",
   "action.summary.transaction.delete": "Transaction deleted",
+  "action.summary.transaction.update": "Transaction edited",
   "action.summary.recurring.upsert":
     "Recurring rule saved: {{description}} ({{amount}}, {{period}})",
   "action.summary.recurring.delete": "Recurring rule deleted",

@@ -18,6 +18,7 @@ import {
   AccountCurrencyMismatchError,
   registerTransactionCommandHandlers,
   type StoredTransaction,
+  TransactionNotEditableError,
   type TransactionsRepository,
   TransactionsService,
 } from "./service.js";
@@ -77,6 +78,13 @@ function createTestHarness() {
       const tx = txStore.get(txId);
       if (!tx || tx.userId !== userId) return null;
       const updated = { ...tx, deletedAt };
+      txStore.set(txId, updated);
+      return updated;
+    },
+    async update(userId, txId, patch) {
+      const tx = txStore.get(txId);
+      if (!tx || tx.userId !== userId) return null;
+      const updated = { ...tx, ...patch };
       txStore.set(txId, updated);
       return updated;
     },
@@ -281,6 +289,179 @@ describe("TransactionsService + CommandBus handlers (income, expense, transfer, 
     expect(
       (await accountsService.getAccount(USER_A, amexUsd.id))?.currentBalance,
     ).toBe("1000");
+  });
+
+  it("updates income/expense transactions reverting the old delta, applying the new one, with exact Undo", async () => {
+    const { accountsService, transactionsService, commandBus } =
+      createTestHarness();
+    const bank = await accountsService.createAccount(USER_A, {
+      name: "Banco EUR",
+      accountType: "bank",
+      currency: "EUR",
+      initialBalance: "1000",
+    });
+    const cash = await accountsService.createAccount(USER_A, {
+      name: "Efectivo EUR",
+      accountType: "cash",
+      currency: "EUR",
+      initialBalance: "500",
+    });
+    const recordCmdId = "40000000-0000-4000-8000-000000000001";
+    const recRes = await commandBus.dispatch(USER_A, {
+      commandId: recordCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T10:00:00.000Z",
+      type: "transaction.record",
+      payload: {
+        kind: "expense",
+        accountId: bank.id,
+        amount: "100",
+        currency: "EUR",
+        description: "Supermercado",
+        source: "manual",
+      },
+    });
+    const txId = String(recRes.result.transactionId);
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("900");
+
+    // Edit amount + description -> revert 100, apply 150 => 850
+    const updCmdId = "40000000-0000-4000-8000-000000000002";
+    await commandBus.dispatch(USER_A, {
+      commandId: updCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T11:00:00.000Z",
+      type: "transaction.update",
+      payload: { transactionId: txId, amount: "150", description: "Corregido" },
+    });
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("850");
+    let list = await transactionsService.listTransactions(USER_A, {
+      limit: 10,
+    });
+    expect(list[0]?.amount).toBe("150");
+    expect(list[0]?.description).toBe("Corregido");
+
+    // Undo update -> exact previous state (900, "Supermercado", 100)
+    await commandBus.undo(USER_A, updCmdId, "manual");
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("900");
+    list = await transactionsService.listTransactions(USER_A, { limit: 10 });
+    expect(list[0]?.amount).toBe("100");
+    expect(list[0]?.description).toBe("Supermercado");
+
+    // Change kind expense -> income: revert -100 (+100), apply +100 => 1100
+    const kindCmdId = "40000000-0000-4000-8000-000000000003";
+    await commandBus.dispatch(USER_A, {
+      commandId: kindCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T12:00:00.000Z",
+      type: "transaction.update",
+      payload: { transactionId: txId, kind: "income" },
+    });
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("1100");
+    await commandBus.undo(USER_A, kindCmdId, "manual");
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("900");
+
+    // Move to another account: revert bank (+100), apply expense on cash (-100)
+    const moveCmdId = "40000000-0000-4000-8000-000000000004";
+    await commandBus.dispatch(USER_A, {
+      commandId: moveCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T13:00:00.000Z",
+      type: "transaction.update",
+      payload: { transactionId: txId, accountId: cash.id },
+    });
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("1000");
+    expect(
+      (await accountsService.getAccount(USER_A, cash.id))?.currentBalance,
+    ).toBe("400");
+    list = await transactionsService.listTransactions(USER_A, { limit: 10 });
+    expect(list[0]?.accountId).toBe(cash.id);
+    await commandBus.undo(USER_A, moveCmdId, "manual");
+    expect(
+      (await accountsService.getAccount(USER_A, bank.id))?.currentBalance,
+    ).toBe("900");
+    expect(
+      (await accountsService.getAccount(USER_A, cash.id))?.currentBalance,
+    ).toBe("500");
+  });
+
+  it("rejects updating transfers and currency-mismatched account moves on update", async () => {
+    const { accountsService, commandBus } = createTestHarness();
+    const bankEur = await accountsService.createAccount(USER_A, {
+      name: "Banco EUR",
+      accountType: "bank",
+      currency: "EUR",
+      initialBalance: "1000",
+    });
+    const usd = await accountsService.createAccount(USER_A, {
+      name: "Amex USD",
+      accountType: "credit",
+      currency: "USD",
+      initialBalance: "100",
+    });
+
+    const transferCmdId = "50000000-0000-4000-8000-000000000001";
+    const transferRes = await commandBus.dispatch(USER_A, {
+      commandId: transferCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T10:00:00.000Z",
+      type: "transaction.transfer",
+      payload: {
+        fromAccountId: bankEur.id,
+        toAccountId: usd.id,
+        amount: "100",
+        currency: "EUR",
+      },
+    });
+    const transferTxId = String(transferRes.result.transactionId);
+
+    await expect(
+      commandBus.dispatch(USER_A, {
+        commandId: "50000000-0000-4000-8000-000000000002",
+        actor: "manual",
+        issuedAtUtc: "2026-12-01T11:00:00.000Z",
+        type: "transaction.update",
+        payload: { transactionId: transferTxId, amount: "120" },
+      }),
+    ).rejects.toThrow(TransactionNotEditableError);
+
+    const recCmdId = "50000000-0000-4000-8000-000000000003";
+    const recRes = await commandBus.dispatch(USER_A, {
+      commandId: recCmdId,
+      actor: "manual",
+      issuedAtUtc: "2026-12-01T12:00:00.000Z",
+      type: "transaction.record",
+      payload: {
+        kind: "expense",
+        accountId: bankEur.id,
+        amount: "50",
+        currency: "EUR",
+        description: "Café",
+        source: "manual",
+      },
+    });
+    const recTxId = String(recRes.result.transactionId);
+
+    await expect(
+      commandBus.dispatch(USER_A, {
+        commandId: "50000000-0000-4000-8000-000000000004",
+        actor: "manual",
+        issuedAtUtc: "2026-12-01T13:00:00.000Z",
+        type: "transaction.update",
+        payload: { transactionId: recTxId, accountId: usd.id },
+      }),
+    ).rejects.toThrow(AccountCurrencyMismatchError);
   });
 
   it("rejects currency mismatch with account and enforces tenant isolation", async () => {
