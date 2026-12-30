@@ -85,3 +85,10 @@ flowchart LR
   - Ejemplo: `feat(seed-04): add decimal.js money engine and multicurrency formatting`
   - Pequeños fixes entre Seeds (tamaño S) pueden ir en su propio commit `fix(<scope>): ...` dentro de la rama activa.
 - **Pull Request a `main` al cerrar el Bloque:** Al completar el último Seed del Bloque y pasar toda la verificación + `/odd-prune`, se hace `git push` de la rama del Bloque (disparando Lefthook `pre-push` + GitHub Actions CI) y **se crea la Pull Request directamente hacia `main`** con el resumen de Seeds cerrados y evidencia de tests.
+
+---
+
+## 5. Idioma de artefactos y plantilla de PR
+
+- **Idioma:** Las notas de Seed (`04_Seeds/`), las PRs, los commits y los comentarios de código se escriben **siempre en inglés**. El español se reserva exclusivamente para el chat con el agente.
+- **Plantilla de PR:** Todas las PRs se redactan con [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md), que exige: descripción general + trazabilidad (nota Seed, Bloque, modo TDD), cambios por archivo/función (solo significativos), tests añadidos/modificados con los casos que testean, evidencia real de verificación, decisiones (nuevas/modificadas/respetadas), seguridad y migraciones si aplica, out of scope + follow-ups V2, y checklist de cierre.

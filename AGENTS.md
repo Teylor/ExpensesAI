@@ -25,7 +25,8 @@ Este repositorio sigue **Organic Driven Development (ODD)** con **Conditional TD
    - Si una tarea no requiere TDD (Dockerfiles, config CI, estilos/UI pura sin lógica), declara explícitamente **`[TDD-SKIP]`** con su razón y su verificación alternativa.
    - Al terminar un Seed, ejecuta `/odd-prune` (si aplica) y `/odd-harvest`: verifica con tests reales, linter y typecheck, pega la evidencia en el Seed, cámbialo a `status: harvested` y actualiza `\\IGNASI\obsidian-vaults\projects\expenses-ai-odd-vault\06_Architecture\System_Overview.md` y `docs/ROADMAP_V1.md`.
    - **Estrategia Git obligatoria:** Usa **1 rama por Bloque** (`block/XX-<nombre>`) y realiza **1 commit atómico por Seed** al cerrar `/odd-harvest` (`<type>(seed-XX): <resumen>`). Al terminar el último Seed del Bloque, haz `git push` y **crea la Pull Request directamente contra `main`**.
-5. **Restricciones de Arquitectura y Calidad:**
+5. **Idioma de artefactos:** Las notas de Seed (`04_Seeds/`), las Pull Requests, los commits y los comentarios de código se escriben **siempre en inglés**. El español se reserva exclusivamente para el chat con el agente. Las PRs se redactan usando la plantilla [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md) (descripción general, cambios por archivo/función, tests añadidos/modificados, evidencias reales, decisiones, seguridad/migraciones si aplica, out of scope y checklist de cierre).
+6. **Restricciones de Arquitectura y Calidad:**
    - Todo el código (frontend y backend) es **TypeScript estricto** y **100% gratuito/open-source**.
    - `apps/api` debe mantenerse **100% stateless** (cero estado persistente en disco local).
    - Nunca usar `number`/coma flotante para cálculos monetarios; usar `decimal.js` en `packages/domain` y `numeric(20, 8)` en PostgreSQL.
