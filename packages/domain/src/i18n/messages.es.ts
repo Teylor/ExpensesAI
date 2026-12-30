@@ -76,6 +76,7 @@ export const messagesEs = {
   "agent.ui.webllmLoading": "Cargando IA local ({{percent}}%)...",
   "agent.ui.webllmRemoteActive": "Usando IA remota ({{label}})",
   "agent.ui.webllmUnsupported": "Sin WebGPU · Usando parser local",
+  "agent.ui.webllmMobileDisabled": "Modo móvil · Usando parser local",
   "agent.ui.webllmError": "No se pudo cargar la IA local. Usando parser local.",
 
   "nav.overview": "Resumen",

@@ -14,13 +14,14 @@ export interface AiRoutingContext {
   readonly isAuthenticated: boolean;
   readonly hasActiveRemoteConnection: boolean;
   readonly webGpuSupported: boolean;
+  readonly isMobile?: boolean;
 }
 
 /**
  * Selects the AI execution tier:
  * 1. Remote backend (ChatGPT OAuth / BYOK) when online, authenticated, and configured.
- * 2. Browser WebLLM (WebGPU) by default when no external connection is active.
- * 3. Deterministic local parser fallback when WebGPU is unavailable.
+ * 2. Browser WebLLM (WebGPU) by default on desktop when no external connection is active.
+ * 3. Deterministic local parser fallback on mobile or when WebGPU is unavailable.
  */
 export function selectAiExecutionRoute(
   ctx: AiRoutingContext,
@@ -28,10 +29,30 @@ export function selectAiExecutionRoute(
   if (ctx.isOnline && ctx.isAuthenticated && ctx.hasActiveRemoteConnection) {
     return "remote";
   }
-  if (ctx.webGpuSupported) {
+  if (ctx.webGpuSupported && !ctx.isMobile) {
     return "webllm";
   }
   return "local_parser";
+}
+
+export function isMobileDevice(
+  userAgent = typeof navigator !== "undefined" ? navigator.userAgent : "",
+  maxTouchPoints = typeof navigator !== "undefined"
+    ? (navigator.maxTouchPoints ?? 0)
+    : 0,
+  coarsePointer = typeof window !== "undefined" &&
+  typeof window.matchMedia === "function"
+    ? window.matchMedia("(pointer: coarse)").matches
+    : false,
+): boolean {
+  if (
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(
+      userAgent,
+    )
+  ) {
+    return true;
+  }
+  return coarsePointer && maxTouchPoints > 0;
 }
 
 export function isWebGpuSupported(): boolean {

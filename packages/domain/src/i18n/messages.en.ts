@@ -76,6 +76,7 @@ export const messagesEn: MessageCatalog = {
   "agent.ui.webllmLoading": "Loading local AI ({{percent}}%)...",
   "agent.ui.webllmRemoteActive": "Using remote AI ({{label}})",
   "agent.ui.webllmUnsupported": "WebGPU unavailable · Using local parser",
+  "agent.ui.webllmMobileDisabled": "Mobile mode · Using local parser",
   "agent.ui.webllmError":
     "Could not load local AI. Falling back to local parser.",
 

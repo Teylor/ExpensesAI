@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildWebLlmSystemPrompt,
+  isMobileDevice,
   parseWebLlmResponse,
   selectAiExecutionRoute,
   WEBLLM_DEFAULT_MODEL,
@@ -49,6 +50,47 @@ describe("selectAiExecutionRoute", () => {
         webGpuSupported: false,
       }),
     ).toBe("local_parser");
+  });
+
+  it("forces local_parser on mobile devices even when WebGPU is supported", () => {
+    expect(
+      selectAiExecutionRoute({
+        isOnline: true,
+        isAuthenticated: true,
+        hasActiveRemoteConnection: false,
+        webGpuSupported: true,
+        isMobile: true,
+      }),
+    ).toBe("local_parser");
+  });
+});
+
+describe("isMobileDevice", () => {
+  it("detects Android and iPhone user agents as mobile", () => {
+    expect(
+      isMobileDevice(
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36",
+        5,
+        true,
+      ),
+    ).toBe(true);
+    expect(
+      isMobileDevice(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+        5,
+        true,
+      ),
+    ).toBe(true);
+  });
+
+  it("returns false for desktop user agents", () => {
+    expect(
+      isMobileDevice(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        0,
+        false,
+      ),
+    ).toBe(false);
   });
 });
 
