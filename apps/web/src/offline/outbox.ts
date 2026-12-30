@@ -486,7 +486,9 @@ export class OutboxSyncEngine {
           envelope.payload.frequency === "monthly" ||
           envelope.payload.frequency === "quarterly" ||
           envelope.payload.frequency === "yearly";
-        const usesMonthOfYear = envelope.payload.frequency === "yearly";
+        const usesMonthOfYear =
+          envelope.payload.frequency === "yearly" ||
+          envelope.payload.frequency === "quarterly";
         const dayOfWeek = usesDayOfWeek
           ? (envelope.payload.dayOfWeek ?? prev?.dayOfWeek ?? null)
           : null;

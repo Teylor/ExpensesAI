@@ -4,7 +4,10 @@ export interface RecurringScheduleConfig {
   readonly frequency: FinancialPeriod;
   readonly dayOfMonth?: number;
   readonly dayOfWeek?: number;
-  /** Yearly only: calendar month (1-12) for the due date, e.g. 3 = March. */
+  /**
+   * Yearly: calendar month (1-12) for the due date, e.g. 3 = March.
+   * Quarterly: anchor month of the +3-month cycle (Seed 20 follow-up).
+   */
   readonly monthOfYear?: number;
 }
 
@@ -112,11 +115,27 @@ export function computeInitialNextDueLocalDate(
 
     case "quarterly": {
       const targetDay = config.dayOfMonth ?? day;
-      const thisMonthDue = clampDayOfMonth(year, month, targetDay);
-      if (thisMonthDue >= todayLocalDate) {
-        return thisMonthDue;
+      if (config.monthOfYear == null) {
+        // Implicit anchor: month of creation/last trigger (legacy behavior).
+        const thisMonthDue = clampDayOfMonth(year, month, targetDay);
+        if (thisMonthDue >= todayLocalDate) {
+          return thisMonthDue;
+        }
+        return addMonthsClamped(year, month, 3, targetDay);
       }
-      return addMonthsClamped(year, month, 3, targetDay);
+      // Explicit anchor month: due dates fall in monthOfYear, +3, +6, +9
+      // (wrapping into the next year). Pick the first occurrence >= today.
+      for (const offset of [0, 3, 6, 9]) {
+        const totalMonths = year * 12 + (config.monthOfYear - 1) + offset;
+        const cycYear = Math.floor(totalMonths / 12);
+        const cycMonth = (totalMonths % 12) + 1;
+        const due = clampDayOfMonth(cycYear, cycMonth, targetDay);
+        if (due >= todayLocalDate) {
+          return due;
+        }
+      }
+      // Whole cycle already passed this year -> first month of next year's cycle.
+      return clampDayOfMonth(year + 1, config.monthOfYear, targetDay);
     }
 
     case "yearly": {

@@ -306,7 +306,7 @@ export function ActivityTab({
         dayOfMonthNum <= 31
           ? { dayOfMonth: dayOfMonthNum }
           : {}),
-        ...(recFrequency === "yearly" &&
+        ...((recFrequency === "yearly" || recFrequency === "quarterly") &&
         Number.isInteger(monthOfYearNum) &&
         monthOfYearNum >= 1 &&
         monthOfYearNum <= 12
@@ -1082,17 +1082,31 @@ export function ActivityTab({
                 </div>
               )}
 
-              {recFrequency === "yearly" && (
+              {(recFrequency === "yearly" || recFrequency === "quarterly") && (
                 <div>
                   <label
                     htmlFor="rec-month-select"
                     className="mb-1 block text-xs font-medium text-(--text-secondary)"
                   >
-                    {locale === "en" ? "Month" : "Mes"}
+                    {recFrequency === "quarterly"
+                      ? locale === "en"
+                        ? "Anchor month"
+                        : "Mes ancla"
+                      : locale === "en"
+                        ? "Month"
+                        : "Mes"}
                   </label>
                   <select
                     id="rec-month-select"
-                    aria-label={locale === "en" ? "Month" : "Mes"}
+                    aria-label={
+                      recFrequency === "quarterly"
+                        ? locale === "en"
+                          ? "Anchor month"
+                          : "Mes ancla"
+                        : locale === "en"
+                          ? "Month"
+                          : "Mes"
+                    }
                     disabled={noAccounts}
                     value={recMonthOfYear}
                     onChange={(e) => setRecMonthOfYear(e.target.value)}

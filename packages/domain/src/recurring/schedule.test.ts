@@ -201,6 +201,47 @@ describe("Recurring schedule engine (MultiHora localDate & end-of-month clamping
     ).toBe("2027-06-19");
   });
 
+  it("computes quarterly anchor-month cycles with monthOfYear (Seed 20 follow-up)", () => {
+    // Anchor Feb 15 -> cycle Feb/May/Aug/Nov. Today 2026-11-19 is past
+    // Nov 15 -> next occurrence is Feb 2027.
+    expect(
+      computeInitialNextDueLocalDate(
+        { frequency: "quarterly", monthOfYear: 2, dayOfMonth: 15 },
+        "2026-11-19",
+      ),
+    ).toBe("2027-02-15");
+
+    // Anchor Mar 15 -> cycle Mar/Jun/Sep/Dec -> Dec 2026 still ahead.
+    expect(
+      computeInitialNextDueLocalDate(
+        { frequency: "quarterly", monthOfYear: 3, dayOfMonth: 15 },
+        "2026-11-19",
+      ),
+    ).toBe("2026-12-15");
+
+    // Anchor Dec 1 -> Dec 2026 ahead of today.
+    expect(
+      computeInitialNextDueLocalDate(
+        { frequency: "quarterly", monthOfYear: 12, dayOfMonth: 1 },
+        "2026-11-19",
+      ),
+    ).toBe("2026-12-01");
+
+    // Advance keeps the +3-month anchor cycle with clamping.
+    expect(
+      advanceNextDueLocalDate(
+        { frequency: "quarterly", monthOfYear: 2, dayOfMonth: 15 },
+        "2027-02-15",
+      ),
+    ).toBe("2027-05-15");
+    expect(
+      advanceNextDueLocalDate(
+        { frequency: "quarterly", monthOfYear: 2, dayOfMonth: 30 },
+        "2027-02-28",
+      ),
+    ).toBe("2027-05-30");
+  });
+
   it("resolveRecurringNextDueOnUpsert keeps nextDue when schedule is unchanged and recomputes when it changes", () => {
     const previous = {
       frequency: "monthly" as const,
@@ -238,6 +279,31 @@ describe("Recurring schedule engine (MultiHora localDate & end-of-month clamping
         "2026-11-19",
       ),
     ).toBe("2026-11-23");
+
+    // Quarterly anchor month: same schedule -> preserve; changing the
+    // anchor month -> recompute (anchor Mar -> Dec 2026).
+    const prevQuarterly = {
+      frequency: "quarterly" as const,
+      dayOfMonth: 15,
+      dayOfWeek: null,
+      monthOfYear: 2,
+    };
+    expect(
+      resolveRecurringNextDueOnUpsert(
+        { frequency: "quarterly", dayOfMonth: 15, monthOfYear: 2 },
+        prevQuarterly,
+        "2027-02-15",
+        "2026-11-19",
+      ),
+    ).toBe("2027-02-15");
+    expect(
+      resolveRecurringNextDueOnUpsert(
+        { frequency: "quarterly", dayOfMonth: 15, monthOfYear: 3 },
+        prevQuarterly,
+        "2027-02-15",
+        "2026-11-19",
+      ),
+    ).toBe("2026-12-15");
 
     // No previous rule (create) -> always compute (day 5 already passed -> Dec 5)
     expect(

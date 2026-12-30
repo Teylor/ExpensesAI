@@ -99,7 +99,11 @@ describe("OutboxSyncEngine (Optimistic decimal.js execution, FIFO sync, retry & 
         // Not called for pending offline undo
       },
     };
-    const engine = new OutboxSyncEngine({ db, transport });
+    const engine = new OutboxSyncEngine({
+      db,
+      transport,
+      now: () => new Date("2026-11-19T10:00:00.000Z"),
+    });
     const ruleId = "70000000-0000-4000-8000-000000000001";
 
     try {
@@ -175,6 +179,102 @@ describe("OutboxSyncEngine (Optimistic decimal.js execution, FIFO sync, retry & 
       expect(rule?.monthOfYear).toBeNull();
       expect(rule?.dayOfMonth).toBe(1);
       expect(rule?.nextDueLocalDate).not.toBe(firstDue);
+    } finally {
+      await db.delete();
+    }
+  });
+
+  it("applies quarterly anchor month offline with monthOfYear parity (Seed 20 follow-up)", async () => {
+    const db = createOfflineDb(`outbox_q_${Date.now()}`);
+    const transport: OutboxTransport = {
+      async sendBatch(commands) {
+        return commands.map((c) => ({
+          commandId: c.commandId,
+          status: "applied" as const,
+        }));
+      },
+      async undoCommand() {
+        // Not called for pending offline undo
+      },
+    };
+    const engine = new OutboxSyncEngine({
+      db,
+      transport,
+      now: () => new Date("2026-11-19T10:00:00.000Z"),
+    });
+    const ruleId = "71000000-0000-4000-8000-000000000001";
+
+    try {
+      // Quarterly anchored on Feb 15 (today 2026-11-19 -> due 2027-02-15)
+      await engine.enqueueCommand({
+        commandId: "71000000-0000-4000-8000-000000000002",
+        actor: "manual",
+        issuedAtUtc: "2026-11-19T10:00:00.000Z",
+        type: "recurring.upsert",
+        payload: {
+          ruleId,
+          kind: "expense",
+          accountId: ACC_EUR_ID,
+          amount: "300",
+          currency: "EUR",
+          frequency: "quarterly",
+          monthOfYear: 2,
+          dayOfMonth: 15,
+          description: "Impuesto trimestral",
+          isActive: true,
+        },
+      });
+
+      let rule = await db.recurringRules.get(ruleId);
+      expect(rule?.monthOfYear).toBe(2);
+      expect(rule?.nextDueLocalDate).toBe("2027-02-15");
+
+      // Same-schedule edit -> nextDueLocalDate preserved (parity with API)
+      await engine.enqueueCommand({
+        commandId: "71000000-0000-4000-8000-000000000003",
+        actor: "manual",
+        issuedAtUtc: "2026-11-19T10:05:00.000Z",
+        type: "recurring.upsert",
+        payload: {
+          ruleId,
+          kind: "expense",
+          accountId: ACC_EUR_ID,
+          amount: "350",
+          currency: "EUR",
+          frequency: "quarterly",
+          monthOfYear: 2,
+          dayOfMonth: 15,
+          description: "Impuesto trimestral hogar",
+          isActive: true,
+        },
+      });
+
+      rule = await db.recurringRules.get(ruleId);
+      expect(rule?.amount).toBe("350");
+      expect(rule?.nextDueLocalDate).toBe("2027-02-15");
+
+      // Frequency change to monthly -> monthOfYear normalized to null
+      await engine.enqueueCommand({
+        commandId: "71000000-0000-4000-8000-000000000004",
+        actor: "manual",
+        issuedAtUtc: "2026-11-19T10:10:00.000Z",
+        type: "recurring.upsert",
+        payload: {
+          ruleId,
+          kind: "expense",
+          accountId: ACC_EUR_ID,
+          amount: "50",
+          currency: "EUR",
+          frequency: "monthly",
+          dayOfMonth: 15,
+          description: "Gimnasio",
+          isActive: true,
+        },
+      });
+
+      rule = await db.recurringRules.get(ruleId);
+      expect(rule?.monthOfYear).toBeNull();
+      expect(rule?.nextDueLocalDate).toBe("2026-12-15");
     } finally {
       await db.delete();
     }

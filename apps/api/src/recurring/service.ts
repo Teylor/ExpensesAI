@@ -164,7 +164,8 @@ export class RecurringService {
       input.frequency === "monthly" ||
       input.frequency === "quarterly" ||
       input.frequency === "yearly";
-    const usesMonthOfYear = input.frequency === "yearly";
+    const usesMonthOfYear =
+      input.frequency === "yearly" || input.frequency === "quarterly";
 
     const dayOfWeek = usesDayOfWeek
       ? input.dayOfWeek !== undefined
