@@ -33,6 +33,8 @@ export const recurringRules = pgTable(
     frequency: text("frequency").notNull(),
     dayOfMonth: integer("day_of_month"),
     dayOfWeek: integer("day_of_week"),
+    /** Yearly only: calendar month (1-12) of the due date (Seed 20). */
+    monthOfYear: integer("month_of_year"),
     description: text("description").notNull(),
     isActive: boolean("is_active").notNull().default(true),
     lastTriggeredLocalDate: text("last_triggered_local_date"),

@@ -1,0 +1,1 @@
+ALTER TABLE "recurring_rules" ADD COLUMN "month_of_year" integer;

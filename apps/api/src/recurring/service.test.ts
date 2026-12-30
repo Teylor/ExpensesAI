@@ -374,4 +374,96 @@ describe("RecurringService + CommandBus handlers + AdvisoryLock worker", () => {
       (await accountsRepository.findById(USER_A, ACC_EUR_ID))?.currentBalance,
     ).toBe("1300");
   });
+
+  it("preserves nextDueLocalDate on same-schedule edits, normalizes day fields on frequency change, and round-trips monthOfYear (Seed 20)", async () => {
+    const { commandBus, recurringService } = createTestHarness();
+    const ruleId = "93000000-0000-4000-8000-000000000001";
+
+    // Create a yearly calendar rule: March 15 (today 2026-11-19 -> due 2027-03-15)
+    await commandBus.dispatch(USER_A, {
+      commandId: "93000000-0000-4000-8000-000000000002",
+      actor: "manual",
+      issuedAtUtc: "2026-11-19T08:00:00.000Z",
+      type: "recurring.upsert",
+      payload: {
+        ruleId,
+        kind: "expense",
+        accountId: ACC_EUR_ID,
+        amount: "100",
+        currency: "EUR",
+        frequency: "yearly",
+        monthOfYear: 3,
+        dayOfMonth: 15,
+        description: "Seguro anual",
+        isActive: true,
+      },
+    });
+
+    let rules = await recurringService.listRules(USER_A);
+    expect(rules[0]?.monthOfYear).toBe(3);
+    expect(rules[0]?.nextDueLocalDate).toBe("2027-03-15");
+
+    // Edit amount only, same schedule -> nextDueLocalDate is preserved
+    await commandBus.dispatch(USER_A, {
+      commandId: "93000000-0000-4000-8000-000000000003",
+      actor: "manual",
+      issuedAtUtc: "2026-11-19T08:05:00.000Z",
+      type: "recurring.upsert",
+      payload: {
+        ruleId,
+        kind: "expense",
+        accountId: ACC_EUR_ID,
+        amount: "120",
+        currency: "EUR",
+        frequency: "yearly",
+        monthOfYear: 3,
+        dayOfMonth: 15,
+        description: "Seguro anual hogar",
+        isActive: true,
+      },
+    });
+
+    rules = await recurringService.listRules(USER_A);
+    expect(rules[0]?.amount).toBe("120");
+    expect(rules[0]?.nextDueLocalDate).toBe("2027-03-15");
+
+    // Frequency change to weekly -> dayOfMonth/monthOfYear normalized to null,
+    // dayOfWeek stored, nextDue recomputed (Monday from Thursday 2026-11-19)
+    await commandBus.dispatch(USER_A, {
+      commandId: "93000000-0000-4000-8000-000000000004",
+      actor: "manual",
+      issuedAtUtc: "2026-11-19T08:10:00.000Z",
+      type: "recurring.upsert",
+      payload: {
+        ruleId,
+        kind: "expense",
+        accountId: ACC_EUR_ID,
+        amount: "12",
+        currency: "EUR",
+        frequency: "weekly",
+        dayOfWeek: 1,
+        description: "Suscripción semanal",
+        isActive: true,
+      },
+    });
+
+    rules = await recurringService.listRules(USER_A);
+    expect(rules[0]?.frequency).toBe("weekly");
+    expect(rules[0]?.dayOfMonth).toBeNull();
+    expect(rules[0]?.monthOfYear).toBeNull();
+    expect(rules[0]?.dayOfWeek).toBe(1);
+    expect(rules[0]?.nextDueLocalDate).toBe("2026-11-23");
+
+    // Undo the frequency change -> restores yearly rule with monthOfYear and its nextDue
+    await commandBus.undo(
+      USER_A,
+      "93000000-0000-4000-8000-000000000004",
+      "manual",
+    );
+    rules = await recurringService.listRules(USER_A);
+    expect(rules[0]?.frequency).toBe("yearly");
+    expect(rules[0]?.monthOfYear).toBe(3);
+    expect(rules[0]?.dayOfMonth).toBe(15);
+    expect(rules[0]?.nextDueLocalDate).toBe("2027-03-15");
+  });
 });
