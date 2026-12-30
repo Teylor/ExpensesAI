@@ -7,7 +7,15 @@ import {
   t,
   type UserPreferences,
 } from "@agenticf/domain";
-import { Landmark, LineChart, Plus, Trash2 } from "lucide-react";
+import {
+  Check,
+  Landmark,
+  LineChart,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { type FormEvent, useMemo, useState } from "react";
 import type { WealthSubTab } from "../../navigation/tabs.js";
 import type {
@@ -72,6 +80,7 @@ export function WealthTab({
   const [nwValue, setNwValue] = useState("");
   const [nwCurrency, setNwCurrency] = useState(preferences.baseCurrency);
   const [nwError, setNwError] = useState<string | null>(null);
+  const [editingNwId, setEditingNwId] = useState<string | null>(null);
 
   const investmentsSummary = useMemo(
     () => computeInvestmentsSummary(investments, preferences, fxSnapshot),
@@ -129,6 +138,26 @@ export function WealthTab({
     setInvCurrent("");
   };
 
+  const resetNwForm = () => {
+    setEditingNwId(null);
+    setNwName("");
+    setNwPurchasedAt("");
+    setNwTrackPrice(false);
+    setNwValue("");
+  };
+
+  const startEditNw = (item: (typeof netWorthSummary.items)[number]) => {
+    setEditingNwId(item.id);
+    setNwKind(item.kind);
+    setNwCategory(item.category);
+    setNwName(item.name);
+    setNwPurchasedAt(item.purchasedAt ?? "");
+    setNwTrackPrice(item.trackPrice ?? false);
+    setNwValue(item.estimatedValue);
+    setNwCurrency(item.currency);
+    setNwError(null);
+  };
+
   const handleAddNetWorth = async (e: FormEvent) => {
     e.preventDefault();
     setNwError(null);
@@ -143,7 +172,7 @@ export function WealthTab({
       issuedAtUtc: new Date().toISOString(),
       type: "networth.upsert",
       payload: {
-        itemId: generateUuid(),
+        itemId: editingNwId ?? generateUuid(),
         kind: nwKind,
         category: nwCategory.trim() || "Inmuebles",
         name: nwName.trim(),
@@ -153,10 +182,7 @@ export function WealthTab({
         currency: nwCurrency.trim().toUpperCase() || preferences.baseCurrency,
       },
     });
-    setNwName("");
-    setNwPurchasedAt("");
-    setNwTrackPrice(false);
-    setNwValue("");
+    resetNwForm();
   };
 
   return (
@@ -589,7 +615,11 @@ export function WealthTab({
               netWorthSummary.items.map((item) => (
                 <div
                   key={item.id}
-                  className="flex flex-col gap-2.5 rounded-xl border border-(--border-subtle) bg-(--bg-input) px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  className={`flex flex-col gap-2.5 rounded-xl border bg-(--bg-input) px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between ${
+                    editingNwId === item.id
+                      ? "border-emerald-500/60 ring-1 ring-emerald-500/40"
+                      : "border-(--border-subtle)"
+                  }`}
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-(--text-primary)">
@@ -659,6 +689,19 @@ export function WealthTab({
 
                     <button
                       type="button"
+                      aria-label={
+                        locale === "en"
+                          ? `Edit net worth item ${item.name}`
+                          : `Editar elemento patrimonial ${item.name}`
+                      }
+                      onClick={() => startEditNw(item)}
+                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl text-(--text-secondary) hover:bg-emerald-500/15 hover:text-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:min-h-9 sm:min-w-9"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden={true} />
+                    </button>
+
+                    <button
+                      type="button"
                       aria-label={`Eliminar elemento patrimonial ${item.name}`}
                       onClick={() =>
                         void onDispatchCommand({
@@ -684,6 +727,16 @@ export function WealthTab({
             className="mt-5 space-y-3 border-t border-(--border-subtle) pt-5"
             noValidate
           >
+            {editingNwId && (
+              <p
+                role="status"
+                className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200"
+              >
+                {locale === "en"
+                  ? "Editing item — changes are saved when you confirm."
+                  : "Editando elemento — los cambios se guardan al confirmar."}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label
@@ -829,16 +882,47 @@ export function WealthTab({
               </p>
             )}
 
-            <button
-              type="submit"
-              aria-label="Añadir patrimonio"
-              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-            >
-              <Plus className="h-4 w-4" aria-hidden={true} />
-              <span>
-                {locale === "en" ? "Add net worth item" : "Añadir patrimonio"}
-              </span>
-            </button>
+            <div className="flex gap-2">
+              {editingNwId && (
+                <button
+                  type="button"
+                  onClick={resetNwForm}
+                  aria-label={
+                    locale === "en" ? "Cancel edit" : "Cancelar edición"
+                  }
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-(--border-subtle) bg-(--bg-surface-strong) px-4 py-2 text-sm font-medium text-(--text-secondary) hover:text-(--text-primary) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                >
+                  <X className="h-4 w-4" aria-hidden={true} />
+                  <span>{locale === "en" ? "Cancel" : "Cancelar"}</span>
+                </button>
+              )}
+              <button
+                type="submit"
+                aria-label={
+                  editingNwId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : "Añadir patrimonio"
+                }
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
+              >
+                {editingNwId ? (
+                  <Check className="h-4 w-4" aria-hidden={true} />
+                ) : (
+                  <Plus className="h-4 w-4" aria-hidden={true} />
+                )}
+                <span>
+                  {editingNwId
+                    ? locale === "en"
+                      ? "Save changes"
+                      : "Guardar cambios"
+                    : locale === "en"
+                      ? "Add net worth item"
+                      : "Añadir patrimonio"}
+                </span>
+              </button>
+            </div>
           </form>
         </section>
       </div>
