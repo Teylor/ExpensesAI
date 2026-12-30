@@ -308,6 +308,12 @@ export function validateRedoPreconditions(
       );
     case "transaction.delete":
       return state.transactionIds.has(envelope.payload.transactionId);
+    case "transaction.update":
+      return (
+        state.transactionIds.has(envelope.payload.transactionId) &&
+        (!envelope.payload.accountId ||
+          state.accountIds.has(envelope.payload.accountId))
+      );
     case "category.delete":
       return state.categoryIds.has(envelope.payload.categoryId);
     case "recurring.delete":

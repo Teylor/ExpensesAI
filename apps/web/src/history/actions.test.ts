@@ -1,3 +1,4 @@
+import type { CommandEnvelope } from "@agenticf/domain";
 import { DEFAULT_USER_PREFERENCES } from "@agenticf/domain";
 import { describe, expect, it } from "vitest";
 import type { CommandHistoryItemDto } from "../api/client.js";
@@ -345,6 +346,68 @@ describe("buildRedoEnvelope & validateRedoPreconditions (safe low-complexity Red
       },
     );
     expect(res).toBeNull();
+  });
+
+  it("preserves transactionId on transaction.update redo and requires the target transaction to exist", () => {
+    const updateEnvelope: CommandEnvelope = {
+      commandId: "81000000-0000-4000-8000-000000000001",
+      actor: "manual",
+      issuedAtUtc: NOW,
+      type: "transaction.update",
+      payload: {
+        transactionId: "10000000-0000-4000-8000-000000000003",
+        amount: "99.90",
+      },
+    };
+
+    const redo = buildRedoEnvelope(updateEnvelope, {
+      commandId: NEW_CMD_ID,
+      issuedAtUtc: NOW,
+      generateEntityId: () => FRESH_ENTITY_ID,
+    });
+    expect(redo?.type).toBe("transaction.update");
+    if (redo?.type === "transaction.update") {
+      expect(redo.payload.transactionId).toBe(
+        "10000000-0000-4000-8000-000000000003",
+      );
+    }
+
+    const baseState = {
+      accountIds: new Set<string>(),
+      transactionIds: new Set<string>(),
+      categoryIds: new Set<string>(),
+      recurringRuleIds: new Set<string>(),
+      investmentIds: new Set<string>(),
+      netWorthItemIds: new Set<string>(),
+    };
+    expect(validateRedoPreconditions(updateEnvelope, baseState)).toBe(false);
+    expect(
+      validateRedoPreconditions(updateEnvelope, {
+        ...baseState,
+        transactionIds: new Set(["10000000-0000-4000-8000-000000000003"]),
+      }),
+    ).toBe(true);
+
+    const withAccount: CommandEnvelope = {
+      ...updateEnvelope,
+      payload: {
+        transactionId: "10000000-0000-4000-8000-000000000003",
+        accountId: "10000000-0000-4000-8000-000000000009",
+      },
+    };
+    expect(
+      validateRedoPreconditions(withAccount, {
+        ...baseState,
+        transactionIds: new Set(["10000000-0000-4000-8000-000000000003"]),
+      }),
+    ).toBe(false);
+    expect(
+      validateRedoPreconditions(withAccount, {
+        ...baseState,
+        transactionIds: new Set(["10000000-0000-4000-8000-000000000003"]),
+        accountIds: new Set(["10000000-0000-4000-8000-000000000009"]),
+      }),
+    ).toBe(true);
   });
 
   it("blocks redoing commands whose referenced account or target entity no longer exists", () => {

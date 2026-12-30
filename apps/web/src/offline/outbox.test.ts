@@ -86,6 +86,82 @@ describe("OutboxSyncEngine (Optimistic decimal.js execution, FIFO sync, retry & 
     }
   });
 
+  it("applies transaction.update offline reverting the old delta and applying the new one, with offline Undo (Seed 22)", async () => {
+    const db = createOfflineDb(`outbox_txupd_${Date.now()}`);
+    const transport: OutboxTransport = {
+      async sendBatch(commands) {
+        return commands.map((c) => ({
+          commandId: c.commandId,
+          status: "applied" as const,
+        }));
+      },
+      async undoCommand() {
+        // Not called for pending offline undo
+      },
+    };
+    const engine = new OutboxSyncEngine({ db, transport });
+
+    try {
+      await engine.enqueueCommand({
+        commandId: "60000000-0000-4000-8000-000000000001",
+        actor: "manual",
+        issuedAtUtc: "2026-12-01T10:00:00.000Z",
+        type: "account.create",
+        payload: {
+          accountId: ACC_EUR_ID,
+          name: "Cuenta Principal",
+          accountType: "bank",
+          currency: "EUR",
+          initialBalance: "1000",
+        },
+      });
+
+      await engine.enqueueCommand({
+        commandId: "60000000-0000-4000-8000-000000000002",
+        actor: "manual",
+        issuedAtUtc: "2026-12-01T10:05:00.000Z",
+        type: "transaction.record",
+        payload: {
+          transactionId: TX_EXPENSE_ID,
+          kind: "expense",
+          accountId: ACC_EUR_ID,
+          amount: "100",
+          currency: "EUR",
+          description: "Supermercado",
+          source: "manual",
+        },
+      });
+      expect((await db.accounts.get(ACC_EUR_ID))?.balance).toBe("900");
+
+      // Edit amount + description -> revert 100, apply 150 => 850
+      const updCmdId = "60000000-0000-4000-8000-000000000003";
+      await engine.enqueueCommand({
+        commandId: updCmdId,
+        actor: "manual",
+        issuedAtUtc: "2026-12-01T11:00:00.000Z",
+        type: "transaction.update",
+        payload: {
+          transactionId: TX_EXPENSE_ID,
+          amount: "150",
+          description: "Corregido",
+        },
+      });
+      expect((await db.accounts.get(ACC_EUR_ID))?.balance).toBe("850");
+      const updatedTx = await db.transactions.get(TX_EXPENSE_ID);
+      expect(updatedTx?.amount).toBe("150");
+      expect(updatedTx?.description).toBe("Corregido");
+
+      // Offline Undo restores the exact previous state
+      await engine.undoCommand(updCmdId);
+      expect((await db.accounts.get(ACC_EUR_ID))?.balance).toBe("900");
+      const restoredTx = await db.transactions.get(TX_EXPENSE_ID);
+      expect(restoredTx?.amount).toBe("100");
+      expect(restoredTx?.description).toBe("Supermercado");
+    } finally {
+      await db.delete();
+    }
+  });
+
   it("applies recurring.upsert offline preserving nextDueLocalDate on same-schedule edits and storing monthOfYear (Seed 20)", async () => {
     const db = createOfflineDb(`outbox_rec_${Date.now()}`);
     const transport: OutboxTransport = {

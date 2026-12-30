@@ -97,6 +97,10 @@ export function formatCommandActionSummary(
       return t(locale, "action.summary.transaction.delete");
     }
 
+    case "transaction.update": {
+      return t(locale, "action.summary.transaction.update");
+    }
+
     case "recurring.upsert": {
       const { description, amount, currency, frequency } = command.payload;
       const periodKey = `period.${frequency}` as MessageKey;

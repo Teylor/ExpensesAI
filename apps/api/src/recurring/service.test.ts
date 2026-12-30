@@ -121,6 +121,13 @@ function createTestHarness(initialNowIso = "2026-11-19T08:00:00.000Z") {
       txStore.set(txId, updated);
       return updated;
     },
+    async update(userId, txId, patch) {
+      const tx = txStore.get(txId);
+      if (!tx || tx.userId !== userId) return null;
+      const updated: StoredTransaction = { ...tx, ...patch };
+      txStore.set(txId, updated);
+      return updated;
+    },
     async listByUser(userId) {
       return [...txStore.values()].filter(
         (tx) => tx.userId === userId && tx.deletedAt === null,

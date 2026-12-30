@@ -189,6 +189,13 @@ function createTestWiring() {
       txStore.set(txId, updated);
       return updated;
     },
+    async update(userId, txId, patch) {
+      const tx = txStore.get(txId);
+      if (!tx || tx.userId !== userId) return null;
+      const updated: StoredTransaction = { ...tx, ...patch };
+      txStore.set(txId, updated);
+      return updated;
+    },
     async listByUser(userId, filters) {
       return [...txStore.values()]
         .filter((tx) => {

@@ -38,6 +38,40 @@ describe("Command catalog Zod schemas", () => {
     }
   });
 
+  it("parses transaction.update with required transactionId and optional editable fields", () => {
+    const parsed = commandEnvelopeSchema.parse({
+      ...BASE_META,
+      actor: "manual",
+      type: "transaction.update",
+      payload: {
+        transactionId: "22222222-2222-4222-8222-222222222222",
+        amount: "150.75",
+        categoryId: "44444444-4444-4444-8444-444444444444",
+        description: "Supermercado corregido",
+        clientOrPayee: "Mercado",
+        occurredAtUtc: "2026-12-01T12:00:00.000Z",
+      },
+    });
+
+    expect(parsed.type).toBe("transaction.update");
+    if (parsed.type === "transaction.update") {
+      expect(parsed.payload.transactionId).toBe(
+        "22222222-2222-4222-8222-222222222222",
+      );
+      expect(parsed.payload.amount).toBe("150.75");
+      expect(parsed.payload.kind).toBeUndefined();
+    }
+
+    // transactionId is required: an update without it must be rejected.
+    expect(() =>
+      commandEnvelopeSchema.parse({
+        ...BASE_META,
+        type: "transaction.update",
+        payload: { amount: "10" },
+      }),
+    ).toThrow();
+  });
+
   it("rejects self-transfers where fromAccountId equals toAccountId", () => {
     const sameAccount = "22222222-2222-4222-8222-222222222222";
     expect(() =>

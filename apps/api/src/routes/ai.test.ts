@@ -144,6 +144,13 @@ function createTestWiring() {
       txStore.set(txId, updated);
       return updated;
     },
+    async update(userId, txId, patch) {
+      const tx = txStore.get(txId);
+      if (!tx || tx.userId !== userId) return null;
+      const updated = { ...tx, ...patch };
+      txStore.set(txId, updated);
+      return updated;
+    },
     async listByUser(userId) {
       return [...txStore.values()].filter(
         (tx) => tx.userId === userId && tx.deletedAt === null,
